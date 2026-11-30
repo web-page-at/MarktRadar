@@ -92,6 +92,9 @@
     .chart{position:relative;height:260px;cursor:crosshair;touch-action:pan-y;margin-top:4px}
     .chart svg{width:100%;height:100%;display:block;overflow:visible}.chart{user-select:none;-webkit-user-select:none}
     .pan{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}.pan[hidden]{display:none}.pan button{height:30px;min-width:34px;border:1px solid var(--line-2);background:var(--panel);border-radius:8px;font-size:12.5px;font-weight:700;color:var(--ink-2);padding:0 10px}.pan button:disabled{opacity:.35;cursor:default}#panInfo{color:var(--muted);font-size:11.5px;margin-left:2px}.pan .zoom{margin-left:auto;display:flex;gap:4px}
+    .livefc{margin:0 0 12px;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--panel-2)}.lf-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.lf-head b{font-size:13px}.lf-head small{color:var(--muted);font-size:11.5px;white-space:nowrap}
+    .lf-delta{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.lf-delta span{font-size:12px;font-weight:700;border-radius:8px;padding:3px 8px;background:var(--panel);border:1px solid var(--line)}.lf-delta span.lf-since{background:none;border:0;padding:3px 0;color:var(--muted);font-weight:600}.lf-delta span.up{color:var(--green-ink);background:var(--green-bg);border-color:transparent}.lf-delta span.down{color:var(--red-ink);background:var(--red-bg);border-color:transparent}
+    .lf-chart{height:74px;margin-top:8px}.lf-chart svg{width:100%;height:100%;display:block}.lf-note{display:block;color:var(--muted);font-size:11px;margin-top:4px}
     .month{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:11px 12px}.month span{display:block;color:var(--muted);font-size:12px}.month b{display:block;font-size:16px;font-weight:800;margin-top:3px}.month small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px}
     .gl{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
     .ylab{position:absolute;left:0;transform:translateY(-110%);font-size:10.5px;color:var(--faint);pointer-events:none;background:color-mix(in srgb,var(--panel) 80%,transparent);padding:0 3px;border-radius:3px}
@@ -263,6 +266,8 @@
             <span class="trust" id="trust"></span>
             <button class="linkbtn" id="showProg">Tag für Tag im Chart ansehen →</button>
           </div>
+          <div class="livefc"><div class="lf-head"><b>Prognose live <span class="live-tag"><i></i>alle 5 Min.</span></b><small id="lfTime">—</small></div>
+            <div class="lf-delta" id="lfDelta">—</div><div class="lf-chart" id="lfChart"></div><small class="lf-note" id="lfNote"></small></div>
           <div class="cells">
             <div class="cell"><span>Tendenz nächste Woche</span><b id="pUp">—</b><small id="pUpText">—</small></div>
             <div class="cell"><span>Schwankung</span><b id="risk">—</b><small id="riskText">—</small></div>
@@ -510,6 +515,26 @@
   // Tendency: the direction with the higher probability; strength from the distance to 50 %.
   function tendInfo(f){const p=f.p_up,up=p>=.5,d=Math.abs(p-.5);return{up,p,arrow:up?'↗':'↘',pct:Math.round((up?p:1-p)*100),
     word:d<.03?(up?'kaum steigend':'kaum fallend'):d<.07?(up?'leicht steigend':'leicht fallend'):(up?'steigend':'fallend')}}
+
+  // ---------- live forecast: what changed with the latest recalculation, and the last 48 hours
+  const liveCache={};
+  async function loadLive(t){const v=data?.updated_at;if(liveCache[t]?.v===v)return;
+    try{const r=await fetch(`api/live/${t.replace(/[^A-Za-z0-9]/g,'_')}.json?v=${encodeURIComponent(v||'')}`,{cache:'no-store'});if(!r.ok)throw 0;liveCache[t]={v,rows:(await r.json()).rows||[]};if(current()?.ticker===t)renderLive()}catch{liveCache[t]={v,rows:[]}}}
+  function renderLive(){const s=current(),f=s?.forecast;if(!s||!f){$('lfDelta').textContent='—';$('lfChart').innerHTML='';return}
+    const hm=t=>new Date(t*1000).toLocaleTimeString(L,{hour:'2-digit',minute:'2-digit'}),pv=s.fcPrev;
+    $('lfTime').textContent=s.fcAt?`neu berechnet ${hm(s.fcAt)} Uhr`:'';
+    if(pv){const dm=(f.mid/pv.mid-1)*100,dp=(f.p_up-pv.p_up)*100,dw=((f.high-f.low)/(pv.high-pv.low)-1)*100,dpx=(s.price/pv.price-1)*100;
+      const chip=(v,label,unit,d)=>{const z=Math.abs(v)<.5*10**-d;return`<span class="${z?'':v>0?'up':'down'}">${label} ${z?'±0':(v>0?'+':'−')+num(Math.abs(v),d)}${unit}</span>`};
+      $('lfDelta').innerHTML=`<span class="lf-since">seit ${hm(pv.t)}:</span>`+chip(dpx,'Kurs',' %',2)+chip(dm,'Mitte',' %',2)+chip(dp,'Tendenz',' Pkt.',1)+`<span>Bereich ${Math.abs(dw)<.05?'gleich':dw>0?'breiter (+'+num(dw,1)+' %)':'enger (−'+num(-dw,1)+' %)'}</span>`}
+    else $('lfDelta').innerHTML='<span>Erste Berechnung – Änderungen erscheinen beim nächsten Update.</span>';
+    const L0=liveCache[s.ticker];if(!L0||L0.v!==data?.updated_at){loadLive(s.ticker)}
+    const rows=(L0?.rows||[]).filter(r=>r[5]>0);
+    if(rows.length<2){$('lfChart').innerHTML='';$('lfNote').textContent=rows.length?'Der Verlauf füllt sich mit jedem Update.':'';return}
+    const w=300,h=74,t0=rows[0][0],t1=rows[rows.length-1][0]||t0+1,all=rows.flatMap(r=>[r[3],r[5],r[1]]),lo=Math.min(...all),hi=Math.max(...all);
+    const X=t=>((t-t0)/(t1-t0||1)*w).toFixed(1),Y=v=>(h-3-(v-lo)/(hi-lo||1)*(h-6)).toFixed(1);
+    const band=`M${rows.map(r=>`${X(r[0])},${Y(r[5])}`).join(' L')} L${[...rows].reverse().map(r=>`${X(r[0])},${Y(r[3])}`).join(' L')}Z`;
+    $('lfChart').innerHTML=`<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Verlauf der Prognose"><path d="${band}" fill="${css('--band-2')}"/><polyline fill="none" stroke="${css('--gold')}" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" points="${rows.map(r=>`${X(r[0])},${Y(r[4])}`).join(' ')}"/><polyline fill="none" stroke="${css('--ink-2')}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${rows.map(r=>`${X(r[0])},${Y(r[1])}`).join(' ')}"/></svg>`;
+    const ps=rows.map(r=>r[2]);$('lfNote').textContent=`${rows.length} Neuberechnungen seit ${new Date(t0*1000).toLocaleString(L,{weekday:'short',hour:'2-digit',minute:'2-digit'})} · Linie = Kurs, gestrichelt = Mitte, Band = 80-%-Bereich · Tendenz zwischen ${Math.round(Math.min(...ps)*100)} und ${Math.round(Math.max(...ps)*100)} %`}
   // ---------- outlook, analysis, expert panel
   function renderOutlook(){const s=current(),f=s?.forecast;
     if(!f){$('rangeText').textContent='—';$('trust').textContent='';['rangeLow','rangeHigh','pUp','pUpText','risk','riskText','monthText','monthSub'].forEach(id=>$(id).textContent='—');return}
@@ -597,14 +622,14 @@
   function renderSelected(){const s=current();if(!s)return;const lg=$('heroLogo');lg.textContent=s.mark;lg.style.background=s.color;$('heroName').textContent=s.name;
     $('heroSub').textContent=[mode==='expert'?s.ticker:null,s.exchange,s.unit,s.cat==='commodity'?'Terminkontrakt':''].filter(Boolean).join(' · ');
     $('heroPrice').textContent=val(s.price,s);$('heroChange').innerHTML=`<span class="${cls(s.change)}">${pct(s.change,2)}</span> <span class="muted" style="font-weight:500">heute</span>`;
-    renderChart();renderOutlook();renderCheck();renderExpert();renderNews()}
+    renderChart();renderOutlook();renderLive();renderCheck();renderExpert();renderNews()}
   function setMode(m){mode=m;store.set('mr_mode',m);document.body.classList.toggle('expert',m==='expert');document.querySelectorAll('.mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));if(assets.length){renderSelected();renderRows()}}
   document.querySelectorAll('.mode button').forEach(b=>b.onclick=()=>{setMode(b.dataset.mode);showToast(b.dataset.mode==='expert'?'Experten-Modus: mehr Kennzahlen, Indikatoren und CSV-Export.':'Einfache Ansicht.')});
   const toast=$('toast');function showToast(m){toast.textContent=m;toast.classList.add('show');clearTimeout(showToast.t);showToast.t=setTimeout(()=>toast.classList.remove('show'),2800)}
   function renderStatus(){const mk=data.market||{},age=(Date.now()-new Date(data.updated_at))/1000,stale=mk.open&&age>Math.max(1800,(data.refresh_seconds||300)*3);
     const st=$('status');st.className='status '+(stale?'warn':mk.open?'':'closed');
     const t=new Date(data.updated_at).toLocaleTimeString(L,{hour:'2-digit',minute:'2-digit'});
-    st.innerHTML=`<i></i>${mk.open?'Börse New York offen':'Börse New York geschlossen'} · Stand ${t} Uhr`;
+    st.innerHTML=`<i></i>${mk.open?'Börse New York offen':'Börse New York geschlossen'} · Prognose neu berechnet ${t} Uhr`;
     $('updated').textContent=data.static?`Neue Daten automatisch etwa alle ${Math.round((data.refresh_seconds||300)/60)} Min.`:'Laufend aktualisiert';
     $('dateLine').textContent=new Date().toLocaleDateString(L,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     const ups=assets.filter(s=>s.change>0).length;$('subline').textContent=`${ups} von ${assets.length} Werten im Plus${mk.open?'':' (letzter Handelstag)'}.${stale?` Achtung: Daten sind ${Math.round(age/60)} Min. alt.`:''}`}
@@ -634,7 +659,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=8',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=9',{updateViaCache:'none'}).catch(()=>{});
   </script>
 </body>
 </html>

@@ -274,6 +274,35 @@ _status = {"phase": "starting", "message": "Starting…", "error": None, "refres
 _snapshot: dict | None = None
 _model_state: dict | None = None
 _universe: dict[str, dict] = {}    # latest daily series per ticker (for /api/history)
+_live: dict[str, list] = {}         # every recalculated forecast of the last 48 h: [time, price, p_up, low, mid, high]
+LIVE_KEEP_SECONDS = 48 * 3600
+_live_rid: dict[str, str] = {}      # refresh in which each ticker's last live entry was written
+
+
+def attach_live(stocks: list[dict]) -> None:
+    """Remember this recalculation and attach the previous one, so the page can show what changed."""
+    now = int(time.time())
+    for s in stocks:
+        fc = s.get("forecast")
+        if not fc:
+            continue
+        hist = [e for e in _live.get(s["ticker"], []) if now - e[0] <= LIVE_KEEP_SECONDS]
+        entry = [now, s["price"], fc["p_up"], fc["low"], fc["mid"], fc["high"]]
+        if hist and _live_rid.get(s["ticker"]) == _status["last_attempt"]:
+            hist[-1] = entry  # same refresh published twice (old model first, then the new one)
+        else:
+            hist.append(entry)
+        _live[s["ticker"]] = hist
+        _live_rid[s["ticker"]] = _status["last_attempt"]
+        prev = hist[-2] if len(hist) > 1 else None
+        s["fcPrev"] = dict(zip(("t", "price", "p_up", "low", "mid", "high"), prev)) if prev else None
+        s["fcCount"] = len(hist)
+        s["fcAt"] = now
+
+
+def live_payload(ticker: str) -> dict | None:
+    rows = _live.get(ticker)
+    return {"ticker": ticker, "cols": ["t", "price", "p_up", "low", "mid", "high"], "rows": rows} if rows else None
 _wake = threading.Event()
 _train_lock = threading.Lock()
 
@@ -491,6 +520,7 @@ def refresh() -> None:
             except Exception as exc:
                 print(f"{t}: build failed: {exc}")
         if state:
+            attach_live(stocks)
             record_forecasts(stocks, stocks_data, session["open"])
         metrics = state["metrics"] if state else None
         _snapshot = {
@@ -577,6 +607,11 @@ class Handler(SimpleHTTPRequestHandler):
             if not st:
                 return self.send_json({"ready": False}, 503)
             return self.send_json({k: st[k] for k in ("version", "trained_at", "trained_on", "metrics", "alpha", "edge", "train_seconds") if k in st})
+        if url.path.startswith("/api/live/"):
+            name = url.path.rsplit("/", 1)[-1].removesuffix(".json")
+            ticker = next((t for t in _live if safe_name(t) == name), None)
+            payload = live_payload(ticker) if ticker else None
+            return self.send_json(payload) if payload else self.send_json({"error": "unknown"}, 404)
         if url.path.startswith("/api/history/"):
             name = url.path.rsplit("/", 1)[-1].removesuffix(".json")
             ticker = next((t for t in _universe if safe_name(t) == name), None)
@@ -635,6 +670,12 @@ def build_static(out_dir: Path, state_dir: Path) -> None:
         if stored.get("version") == model.MODEL_VERSION:
             kv_set("model", stored)
             _model_state = stored
+    live_file = state_dir / "live.json"
+    if live_file.exists():
+        try:
+            _live.update(json.loads(live_file.read_text(encoding="utf-8")))
+        except ValueError:
+            pass
     if forecast_file.exists():
         rows = json.loads(forecast_file.read_text(encoding="utf-8"))
         with db() as con:
@@ -661,6 +702,12 @@ def build_static(out_dir: Path, state_dir: Path) -> None:
     with db() as con:
         rows = [dict(r) for r in con.execute("SELECT * FROM forecasts ORDER BY asof, ticker")]
     forecast_file.write_text(json.dumps(rows, indent=0), encoding="utf-8")
+    live_file.write_text(json.dumps(_live, separators=(",", ":")), encoding="utf-8")
+    (out_dir / "api" / "live").mkdir(exist_ok=True)
+    for t in _live:
+        payload = live_payload(t)
+        if payload:
+            (out_dir / "api" / "live" / f"{safe_name(t)}.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
     try:
         DB.unlink(missing_ok=True)
     except OSError:

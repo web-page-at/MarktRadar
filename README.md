@@ -2,7 +2,7 @@
 
 Clear market overview in simple German for **43 instruments**: 20 US stocks, 9 European/Austrian stocks (SAP, Siemens, Allianz, Mercedes-Benz, ASML, LVMH, OMV, Erste Group, voestalpine), 5 indices (S&P 500, Nasdaq 100, DAX, ATX, Euro Stoxx 50), 6 commodities (gold, silver, Brent and WTI oil, natural gas, copper), Bitcoin, Ethereum and EUR/USD. Data comes from Yahoo Finance; a forecast model is retrained every trading day and keeps a live track record of its own forecasts. Only the Python standard library is used.
 
-**Simple mode:** market strip, chart with a day-by-day forecast in every time range (likely 50 % and possible 80 % range) that can be dragged back through up to 10 years of daily prices, plain-language outlook for one week and one month, mini forecast per asset in the list, live “Kurs-Check” (trend, last month, today's move vs. normal, RSI, position in the 12-month range, current news mood), winners/losers, news, sortable list by category.
+**Simple mode:** market strip, a “Prognose live” box showing what changed with the latest recalculation (price, middle, tendency, range) and the forecast's path over the last 48 hours, chart with a day-by-day forecast in every time range (likely 50 % and possible 80 % range) that can be dragged back through up to 10 years of daily prices, plain-language outlook for one week and one month, mini forecast per asset in the list, live “Kurs-Check” (trend, last month, today's move vs. normal, RSI, position in the 12-month range, current news mood), winners/losers, news, sortable list by category.
 
 **Expert mode:** 50/200-day averages and Bollinger bands in the chart, performance 1W–5Y, volatility, max drawdown, beta/correlation to the S&P 500, RSI, MACD, model details (base rate, raw model probability, backtest coverage), forecast table per day and CSV export for Excel.
 
@@ -58,6 +58,7 @@ v2.1 derived the daily bands from the 5-day range, so the inner “likely” ban
 
 - `GET /api/overview` – prices, charts, forecasts, news, model metrics and track record (`?force=1` triggers a refresh)
 - `GET /api/model` – full walk-forward metrics including per-stock and per-horizon results
+- `GET /api/live/<TICKER>.json` – every recalculated forecast of the last 48 hours (time, price, up-probability, 80 % range low/mid/high)
 - `GET /api/history/<TICKER>.json` – all daily closes of one asset (non-alphanumeric characters replaced by `_`)
 - `GET /api/health` – refresh status
 
