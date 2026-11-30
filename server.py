@@ -87,7 +87,7 @@ SYMBOLS = {
     "ETH-USD": _sym("Ethereum", "Krypto", "#627eea", "Ξ", "crypto"),
     "EURUSD=X": _sym("Euro in Dollar", "Devisen", "#1f4e9c", "€$", "crypto", "USD", "pro Euro"),
 }
-MARKET = ["SPY", "^VIX"]
+MARKET = ["SPY", "^VIX", "^VIX3M"]
 
 # ------------------------------------------------------------------ news sentiment
 # Weighted lexicon with phrases and simple negation. Still crude, but far less
@@ -307,7 +307,7 @@ def model_key(universe: dict) -> str:
     return f"{model.MODEL_VERSION}:{last}"
 
 
-def ensure_model(universe: dict, spy: dict, vix: dict) -> dict | None:
+def ensure_model(universe: dict, spy: dict, vix: dict, vix3m: dict | None = None) -> dict | None:
     """Return a trained model for today's data; retrain once per trading day."""
     global _model_state
     key = model_key(universe)
@@ -320,7 +320,8 @@ def ensure_model(universe: dict, spy: dict, vix: dict) -> dict | None:
     with _train_lock:
         set_status(phase="training", message="Training forecast model…")
         t0 = time.time()
-        state = model.train(universe, spy, vix, progress=lambda m: set_status(message=m))
+        state = model.train(universe, spy, vix, progress=lambda m: set_status(message=m), vix3m=vix3m,
+                            cats={k: v["cat"] for k, v in SYMBOLS.items()})
         state["key"] = key
         state["trained_at"] = now_iso()
         state["train_seconds"] = round(time.time() - t0, 1)
@@ -378,7 +379,9 @@ def track_record() -> dict:
         if not n:
             return {"n": 0}
         brier = sum((r["p_up"] - r["up"]) ** 2 for r in items) / n
+        dir_hits = sum((r["p_up"] > 0.5) == bool(r["up"]) for r in items)
         return {"n": n, "range_hits": sum(r["in_range"] for r in items), "range_rate": round(sum(r["in_range"] for r in items) / n, 3),
+                "dir_hits": dir_hits, "dir_rate": round(dir_hits / n, 3),
                 "up_rate": round(sum(r["up"] for r in items) / n, 3), "brier": round(brier, 4)}
 
     by = {}
@@ -425,7 +428,7 @@ def history_payload(ticker: str) -> dict | None:
 
 
 def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, news: list[dict], state: dict | None,
-                spy: dict, vix: dict) -> dict:
+                spy: dict, vix: dict, vix3m: dict | None = None) -> dict:
     meta_info = SYMBOLS[ticker]
     iseries, imeta = intraday if intraday else (None, {})
     price = float(imeta.get("regularMarketPrice") or daily["rc"][-1])
@@ -433,7 +436,7 @@ def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, ne
     if not prev:
         prev = daily["rc"][-2] if len(daily["rc"]) > 1 else price
     change = (price / prev - 1) * 100 if prev else 0.0
-    fc = model.forecast(state, ticker, daily, spy, vix, price) if state else None
+    fc = model.forecast(state, ticker, daily, spy, vix, price, vix3m, meta_info["cat"]) if state else None
     rated = [n["score"] for n in news[:8]]
     year = daily["rc"][-252:]
     return {
@@ -474,6 +477,7 @@ def refresh() -> None:
         raise RuntimeError("Yahoo Finance is unavailable or returned no price data.")
     spy = dict(zip(universe["SPY"]["day"], universe["SPY"]["c"])) if "SPY" in universe else {}
     vix = dict(zip(universe["^VIX"]["day"], universe["^VIX"]["c"])) if "^VIX" in universe else {}
+    vix3m = dict(zip(universe["^VIX3M"]["day"], universe["^VIX3M"]["c"])) if "^VIX3M" in universe else {}
     session = market_session(next(iter(intraday.values()))[1]) if intraday else {"open": False}
 
     def publish(state):
@@ -483,7 +487,7 @@ def refresh() -> None:
             if t not in stocks_data:
                 continue
             try:
-                stocks.append(build_stock(t, stocks_data[t], intraday.get(t), news.get(t, []), state, spy, vix))
+                stocks.append(build_stock(t, stocks_data[t], intraday.get(t), news.get(t, []), state, spy, vix, vix3m))
             except Exception as exc:
                 print(f"{t}: build failed: {exc}")
         if state:
@@ -509,7 +513,7 @@ def refresh() -> None:
         if stored and stored.get("key") != model_key(stocks_data):
             publish(stored)  # show fresh prices with yesterday's model while retraining
         try:
-            state = ensure_model(stocks_data, spy, vix)
+            state = ensure_model(stocks_data, spy, vix, vix3m)
         except Exception as exc:
             traceback.print_exc()
             state = stored

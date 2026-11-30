@@ -32,7 +32,8 @@ HORIZON = 5                       # main forecast: one trading week
 MONTH = 21                        # about one calendar month of trading days
 HORIZONS = [1, 2, 3, 4, 5, MONTH]  # every one gets its own fitted and tested range model
 QUANTILES = [0.10, 0.25, 0.50, 0.75, 0.90]  # 80% range, 50% range, middle
-MODEL_VERSION = "3.0"
+MODEL_VERSION = "3.1"
+TEND_LAMBDA = 10000.0  # strong shrinkage: the tendency signal is small and must not overfit
 FEATURE_NAMES = [
     "ret_1d", "ret_5d", "ret_20d", "ret_60d", "ret_120d", "ret_252d",
     "rel_spy_5d", "rel_spy_20d", "vol_ratio", "vol_level",
@@ -220,13 +221,21 @@ def _quantile(sorted_vals: list[float], q: float) -> float:
 
 # ---------------------------------------------------------------- datasets & training
 
-def _datasets(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, float]):
-    """Rows: (day, ticker, direction_features, vol_features, {h: (future_log_return, future_realised_vol)})."""
+def tend_features(vx: float | None, v3: float | None) -> list[float]:
+    """Market-fear regime: VIX level and VIX vs. 3-month VIX (term structure)."""
+    if not vx:
+        return [log(20.0), 0.0]
+    return [log(vx), log(vx / v3) if v3 else 0.0]
+
+
+def _datasets(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, float], vix3m: dict[int, float] | None = None):
+    """Rows: (day, ticker, direction_features, vol_features, {h: (future_log_return, future_realised_vol)}, tendency_features)."""
     rows = []
     for ticker, s in universe.items():
         s = positive(s)
         c = s["c"]
         df, vf = direction_features(s, spy, vix), vol_features(s, vix)
+        vx, v3 = _ffill(s["day"], vix), _ffill(s["day"], vix3m or {})
         n = len(c)
         lr = [0.0] + [log(c[i] / c[i - 1]) if c[i] > 0 and c[i - 1] > 0 else 0.0 for i in range(1, n)]
         # The final bar may still be trading, so it is never used as a target.
@@ -238,12 +247,12 @@ def _datasets(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, f
                 if i + h > n - 2:
                     break
                 tg[h] = (log(c[i + h] / c[i]), sqrt(sum(lr[j] ** 2 for j in range(i + 1, i + h + 1)) / h))
-            rows.append((s["day"][i], ticker, df[i], vf[i], tg))
+            rows.append((s["day"][i], ticker, df[i], vf[i], tg, tend_features(vx[i], v3[i])))
     rows.sort(key=lambda r: (r[0], r[1]))
     return rows
 
 
-def _fit(rows, lam: float) -> dict:
+def _fit(rows, lam: float, cats: dict[str, str] | None = None) -> dict:
     """Fit the direction model (5 days) and one volatility/range model per horizon."""
     drows = [r for r in rows if HORIZON in r[4]]
     z, means, sds = _standardize([r[2] for r in drows])
@@ -273,7 +282,30 @@ def _fit(rows, lam: float) -> dict:
     k = 250  # shrink each asset's up-rate toward the pooled rate
     state["base"] = {t: (sum(v) + k * pooled) / (len(v) + k) for t, v in ups.items()}
     state["base_pooled"] = pooled
+    # Tendency: per asset class, how the chance of a rise shifts with the fear regime (VIX).
+    # The model only moves each asset's own historical up-rate up or down.
+    state["tend"] = {}
+    cats = cats or {}
+    groups: dict[str, list] = {}
+    for r, yy in zip(drows, y):
+        groups.setdefault(cats.get(r[1], "all"), []).append((r[5], yy))
+    for g, items in groups.items():
+        if len(items) < 500:
+            continue
+        z, mu, sd = _standardize([f for f, _ in items])
+        w = fit_logit(z, [yy for _, yy in items], TEND_LAMBDA)
+        state["tend"][g] = {"w": w, "mu": mu, "sd": sd, "b0": _logit_prob(w, [0.0] * len(mu))}
     return state
+
+
+def tendency(state: dict, ticker: str, cat: str | None, tf: list[float]) -> float:
+    """Probability of a higher price in HORIZON trading days."""
+    base = state["base"].get(ticker, state["base_pooled"])
+    m = (state.get("tend") or {}).get(cat or "all")
+    if not m:
+        return base
+    z, _, _ = _standardize([tf], m["mu"], m["sd"])
+    return min(0.97, max(0.03, base + _logit_prob(m["w"], z[0]) - m["b0"]))
 
 
 def predicted_vol(state: dict, vf: list[float], h: int = HORIZON) -> float:
@@ -292,13 +324,13 @@ def _raw_prob(state: dict, df: list[float]) -> float:
 
 
 def train(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, float], lam: float = 3000.0,
-          test_days: int = 126, progress=None) -> dict:
-    rows = _datasets(universe, spy, vix)
+          test_days: int = 126, progress=None, vix3m: dict[int, float] | None = None, cats: dict[str, str] | None = None) -> dict:
+    rows = _datasets(universe, spy, vix, vix3m)
     if len(rows) < 2000:
         raise RuntimeError("Not enough history to train the model.")
     days = sorted({r[0] for r in rows})
     start = int(len(days) * 0.35)
-    preds = []   # direction: (ticker, raw_p, base, y)
+    preds = []   # direction: (ticker, raw_p, base, y, tendency_p, day)
     ranges = {h: [] for h in HORIZONS}  # (ticker, lo80, lo50, hi50, hi80, actual)
     folds = list(range(start, len(days), test_days))
     for fi, k in enumerate(folds):
@@ -310,17 +342,18 @@ def train(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, float
         test_rows = [r for r in rows if t0 <= r[0] < t1]
         if not test_rows or len(train_rows) < 1000:
             continue
-        st = _fit(train_rows, lam)
+        st = _fit(train_rows, lam, cats)
         for r in test_rows:
             if HORIZON in r[4]:
                 base = st["base"].get(r[1], st["base_pooled"])
-                preds.append((r[1], _raw_prob(st, r[2]), base, 1 if r[4][HORIZON][0] > 0 else 0))
+                preds.append((r[1], _raw_prob(st, r[2]), base, 1 if r[4][HORIZON][0] > 0 else 0,
+                              tendency(st, r[1], (cats or {}).get(r[1]), r[5]), r[0]))
             for h, (fut, _) in r[4].items():
                 pv, q = predicted_vol(st, r[3], h), _quantiles(st, r[1], h)
                 ranges[h].append((r[1], q[0] * pv, q[1] * pv, q[3] * pv, q[4] * pv, fut))
     if progress:
         progress("Training final model")
-    state = _fit(rows, lam)
+    state = _fit(rows, lam, cats)
     state["metrics"] = _evaluate(preds, ranges)
     state["alpha"] = state["metrics"]["direction"]["alpha"]
     state["edge"] = state["metrics"]["direction"]["edge"]
@@ -367,13 +400,31 @@ def _evaluate(preds, ranges) -> dict:
     sd = sqrt(sum((d - md) ** 2 for d in diffs) / max(1, n - 1)) or 1e-9
     z = md / (sd / sqrt(n / HORIZON))
     edge = best_alpha > 0 and z > 2.0
+    # Tendency: hit rate of the predicted direction, Brier skill vs. base rate, day-clustered t-statistic
+    # (assets move together on the same day, so each day counts once; windows overlap → days / HORIZON).
+    by_day: dict[int, list[float]] = {}
+    for p in preds:
+        by_day.setdefault(p[5], []).append((p[2] - p[3]) ** 2 - (p[4] - p[3]) ** 2)
+    dm = [sum(v) / len(v) for v in by_day.values()]
+    mdm = sum(dm) / len(dm)
+    sdm = sqrt(sum((x - mdm) ** 2 for x in dm) / max(1, len(dm) - 1)) or 1e-12
+    brier_tend = sum((p[4] - p[3]) ** 2 for p in preds) / n
+    tend = {"hit_rate": round(sum((p[4] > 0.5) == bool(p[3]) for p in preds) / n, 3),
+            "hit_rate_base": round(sum((p[2] > 0.5) == bool(p[3]) for p in preds) / n, 3),
+            "brier_skill": round(1 - brier_tend / brier_base, 5),
+            "t": round(mdm / (sdm / sqrt(len(dm) / HORIZON)), 2), "samples": n, "days": len(dm),
+            "share_up": round(sum(p[4] > 0.5 for p in preds) / n, 3)}
+    tend["significant"] = tend["t"] > 2.0
     per_stock = {}
     main = ranges[HORIZON]
     for t in sorted({p[0] for p in main}):
         sub = [p for p in main if p[0] == t]
         ups = [p[3] for p in preds if p[0] == t]
+        tp = [p for p in preds if p[0] == t]
         per_stock[t] = {**_range_stats(sub), "range_coverage": _range_stats(sub)["coverage"],
-                        "up_rate": round(sum(ups) / len(ups), 3) if ups else None}
+                        "up_rate": round(sum(ups) / len(ups), 3) if ups else None,
+                        "tend_hit": round(sum((p[4] > 0.5) == bool(p[3]) for p in tp) / len(tp), 3) if tp else None,
+                        "tend_n": len(tp)}
     return {
         "samples": n,
         "direction": {
@@ -385,13 +436,15 @@ def _evaluate(preds, ranges) -> dict:
             # Without a proven edge the model is not allowed to move the probability at all.
             "alpha": best_alpha if edge else 0.0, "edge": edge, "z": round(z, 2),
         },
+        "tendency": tend,
         "range": {"target": round(QUANTILES[4] - QUANTILES[0], 2), **_range_stats(main)},
         "by_horizon": {str(h): _range_stats(v) for h, v in ranges.items()},
         "per_stock": per_stock,
     }
 
 
-def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict[int, float], price: float) -> dict | None:
+def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict[int, float], price: float,
+             vix3m: dict[int, float] | None = None, cat: str | None = None) -> dict | None:
     """Forecast for the latest bar of one asset: day-by-day ranges for 1–5 trading days and a 1-month range."""
     df = direction_features(s, spy, vix)[-1]
     vf = vol_features(s, vix)[-1]
@@ -399,7 +452,11 @@ def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict
         return None
     base = state["base"].get(ticker, state["base_pooled"])
     raw = _raw_prob(state, df)
-    p_up = base + state["alpha"] * (raw - base)
+    # Latest fear regime (the live VIX value during trading hours → recalculated with every update).
+    vx = _ffill(s["day"], vix)[-1]
+    v3 = _ffill(s["day"], vix3m or {})[-1]
+    tf = tend_features(vx, v3)
+    p_up = tendency(state, ticker, cat, tf)
     dp = 5 if price < 20 else 2
 
     def rng(h):
@@ -415,10 +472,8 @@ def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict
         d.pop("pv", None)
     month.pop("pv")
     annual = pv / sqrt(HORIZON) * sqrt(252)
-    if state["edge"] and abs(p_up - base) >= 0.04:
-        signal = "Leaning higher" if p_up > base else "Leaning lower"
-    else:
-        signal = "No reliable edge"
+    tm = state["metrics"].get("tendency", {})
+    signal = "Leaning higher" if p_up > 0.5 else "Leaning lower"
     stock_metrics = state["metrics"]["per_stock"].get(ticker, {})
     return {
         "horizon": HORIZON,
@@ -426,7 +481,12 @@ def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict
         "base_rate": round(base, 3),
         "raw_model_p_up": round(raw, 3),
         "signal": signal,
-        "edge": bool(state["edge"] and signal != "No reliable edge"),
+        "edge": bool(tm.get("significant")),
+        "tend_shift": round(p_up - base, 3),
+        "vix": round(vx, 2) if vx else None,
+        "tend_hit": stock_metrics.get("tend_hit"),
+        "tend_hit_all": tm.get("hit_rate"),
+        "tend_hit_base": tm.get("hit_rate_base"),
         "lean": round(p_up - 0.5, 3),
         "low": week["low"], "mid": week["mid"], "high": week["high"],
         "low50": week["low50"], "high50": week["high50"],

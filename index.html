@@ -178,7 +178,7 @@
     .spark{width:72px;height:26px;vertical-align:middle}
     .vol{font-size:11.5px;font-weight:700;border-radius:20px;padding:3px 9px}
     .vol.High{background:var(--red-bg);color:var(--red-ink)}.vol.Elevated{background:var(--gold-bg);color:var(--gold-ink)}.vol.Moderate,.vol.Low{background:var(--green-bg);color:var(--green-ink)}
-    .trend{font-size:12px;font-weight:700}
+    .trend{font-size:12px;font-weight:700}.tend{font-size:12px;font-weight:800;border-radius:8px;padding:3px 7px;white-space:nowrap}.tend.up{background:var(--green-bg);color:var(--green-ink)}.tend.down{background:var(--red-bg);color:var(--red-ink)}
     .empty-row td{text-align:center!important;color:var(--muted);padding:22px}
 
     /* Quality */
@@ -203,7 +203,7 @@
       .card,.xpanel{padding:16px}.bigrange b{font-size:18px}
       .xgrid{grid-template-columns:1fr}.row3{grid-template-columns:1fr;gap:12px;margin-top:12px}
       .list{padding:14px 10px}.search{width:100%}.tools{width:100%}.list-head>div:first-child{width:100%}
-      body:not(.expert) .assets th:nth-child(4),body:not(.expert) .assets td:nth-child(4),body:not(.expert) .assets th:nth-child(6),body:not(.expert) .assets td:nth-child(6){display:none}
+      body:not(.expert) .assets th:nth-child(6),body:not(.expert) .assets td:nth-child(6),body:not(.expert) .assets th:nth-child(7),body:not(.expert) .assets td:nth-child(7){display:none}
       .assets td,.assets th{padding:10px 5px}.assets td{font-size:12.5px}.co{min-width:0;gap:8px}.co .logo{width:28px;height:28px}.co b{font-size:12.5px}
       body:not(.expert) .rng span{display:block}
       .qgrid{gap:8px}.q b{font-size:16px}.q p{font-size:12px}
@@ -264,11 +264,11 @@
             <button class="linkbtn" id="showProg">Tag für Tag im Chart ansehen →</button>
           </div>
           <div class="cells">
-            <div class="cell"><span>Chance auf ein Plus</span><b id="pUp">—</b><small id="pUpText">—</small></div>
+            <div class="cell"><span>Tendenz nächste Woche</span><b id="pUp">—</b><small id="pUpText">—</small></div>
             <div class="cell"><span>Schwankung</span><b id="risk">—</b><small id="riskText">—</small></div>
           </div>
           <div class="month"><span>In einem Monat (ca. 21 Handelstage) liegt der Kurs wahrscheinlich zwischen</span><b class="num" id="monthText">—</b><small id="monthSub"></small></div>
-          <div class="foot" id="dirNote">Ob der Kurs steigt oder fällt, lässt sich nicht verlässlich vorhersagen – der Bereich schon.</div>
+          <div class="foot" id="dirNote">Tendenz = Richtung mit der höheren Wahrscheinlichkeit, neu berechnet bei jedem Update.</div>
         </article>
         <article class="panel card">
           <div class="ptitle">Kurs-Check <span class="live-tag"><i></i>Live-Analyse</span></div><div class="pmeta" id="checkMeta">Was der bisherige Kursverlauf zeigt</div>
@@ -471,7 +471,7 @@
     $('xlabels').innerHTML=xl.map(([i,t],k)=>`<span style="left:${(X(i)/w*100).toFixed(2)}%" class="${k===0?'first':k===xl.length-1?'lastl':''}">${t}</span>`).join('');
     const ch=(vals[last]/vals[0]-1)*100,longDate=t=>new Date(t*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'numeric'});
     if(off>0)$('period').innerHTML=`${longDate(pts[0][0])} – ${longDate(pts[last][0])}: <b class="${cls(ch)}">${pct(ch)}</b>`;
-    else if(range==='PROG'){$('period').innerHTML=`Mitte in 5 Tagen: <b class="${cls(fc.mid-s.price)}">≈ ${val(fc.mid,s)}</b>`}
+    else if(range==='PROG'){const ti=tendInfo(fc);$('period').innerHTML=`Tendenz: <b class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word} (${ti.pct} %)</b> · Mitte ≈ ${val(fc.mid,s)}`}
     else $('period').innerHTML=`<b class="${cls(ch)}">${pct(ch)}</b> ${view.win!=null&&daily?`in ${Math.round(span)} Tagen`:RANGE_WORD[range]}`;
     $('legend').innerHTML=fc?'<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10) <i class="key d"></i>Mitte':off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
     const pan=$('pan');pan.hidden=!daily;
@@ -507,6 +507,9 @@
   $('showProg').onclick=()=>{setRange('PROG');$('chartPanel').scrollIntoView({behavior:'smooth'})};
   document.querySelectorAll('[data-ov]').forEach(c=>{c.checked=!!ov[c.dataset.ov];c.onchange=()=>{ov[c.dataset.ov]=c.checked;store.set('mr_ov',ov);if(c.checked&&!DAILY.includes(range))setRange('1J');else renderChart()}});
 
+  // Tendency: the direction with the higher probability; strength from the distance to 50 %.
+  function tendInfo(f){const p=f.p_up,up=p>=.5,d=Math.abs(p-.5);return{up,p,arrow:up?'↗':'↘',pct:Math.round((up?p:1-p)*100),
+    word:d<.03?(up?'kaum steigend':'kaum fallend'):d<.07?(up?'leicht steigend':'leicht fallend'):(up?'steigend':'fallend')}}
   // ---------- outlook, analysis, expert panel
   function renderOutlook(){const s=current(),f=s?.forecast;
     if(!f){$('rangeText').textContent='—';$('trust').textContent='';['rangeLow','rangeHigh','pUp','pUpText','risk','riskText','monthText','monthSub'].forEach(id=>$(id).textContent='—');return}
@@ -514,8 +517,9 @@
     const pos=(s.price-f.low)/(f.high-f.low)*100;$('rangeNow').style.left=`calc(${Math.max(2,Math.min(98,pos))}% - 1.5px)`;
     $('trust').textContent=f.range_coverage!=null?`✓ So eine Schätzung stimmte bei ${s.name} bisher in ${Math.round(f.range_coverage*10)} von 10 Fällen.`:'';
     const mo=f.month;$('monthText').textContent=mo?`${val(mo.low,s)} und ${val(mo.high,s)}`:'—';$('monthSub').textContent=mo?`${pct(mo.low_pct,0)} bis ${pct(mo.high_pct,0)} · Mitte ≈ ${val(mo.mid,s)} · 8 von 10 Fällen`:'';
-    const lean=f.edge?(f.p_up>f.base_rate?'eher steigend':'eher fallend'):'';
-    $('pUp').textContent=`${Math.round(f.p_up*100)} %`;$('pUpText').textContent=lean?`Modell: ${lean}`:'so wie meistens – kein Signal';
+    const ti=tendInfo(f);$('pUp').innerHTML=`<span class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word}</span>`;
+    $('pUpText').textContent=`${ti.pct} % Wahrscheinlichkeit${f.tend_hit!=null?` · im Test ${Math.round(f.tend_hit*100)} von 100 richtig`:''}`;
+    $('dirNote').textContent=`Tendenz aus der bisherigen Aufwärtsquote von ${s.name} (${Math.round(f.base_rate*100)} %) und der aktuellen Marktangst (VIX ${f.vix!=null?num(f.vix,1):'—'}${f.tend_shift?`, ${f.tend_shift>0?'+':'−'}${num(Math.abs(f.tend_shift)*100,1)} Punkte`:''}). Neu berechnet bei jedem Update (etwa alle 5 Min.). Ein schwaches Signal – keine Gewissheit.`;
     $('risk').textContent=RISK[f.risk]||f.risk;$('riskText').textContent=`meist ± ${num(f.vol_5d_pct,1)} % pro Woche`}
   function renderCheck(){const s=current();const a=s?.an,k=s?kursCheck(s,a):null;
     if(!k){$('checks').innerHTML='<li><span class="dot neu">·</span><span class="skeleton">Noch nicht genug Daten.</span></li>';$('verdict').textContent='—';$('verdictText').textContent='';$('gauge').innerHTML='';return}
@@ -530,7 +534,7 @@
     $('xRisk').innerHTML=kvRows([['Volatilität (20 T., p. a.)',`${num(a.volA,1)} %`],['Üblicher Tagesausschlag',`± ${num(a.volDay,2)} %`],['Max. Rückgang (12 M.)',pct(a.mdd),'down'],['Beta zum S&P 500',a.beta==null?'—':num(a.beta,2)],['Korrelation zum S&P 500',a.corr==null?'—':num(a.corr,2)],['12-M.-Hoch',val(a.hi,s)],['12-M.-Tief',val(a.lo,s)]]);
     $('xTech').innerHTML=kvRows([['RSI (14)',num(a.rsi,1),a.rsi>=70||a.rsi<=30?'down':''],['MACD / Signal',`${num(a.macd,decimals(a.P)>2?4:2)} / ${num(a.macdSig,decimals(a.P)>2?4:2)}`,a.hist>=0?'up':'down'],['Ø 20 Tage',val(a.s20,s)],['Ø 50 Tage',`${val(a.s50,s)} (${pct(a.dist50)})`,cls(a.dist50)],['Ø 200 Tage',a.s200?`${val(a.s200,s)} (${pct(a.dist200)})`:'—',cls(a.dist200)],['Bollinger %B',num(a.pb*100,0)+' %'],['Lage in 12-M.-Spanne',num(a.pos52*100,0)+' %']]);
     const st=data?.model?.metrics;
-    $('xModel').innerHTML=f?kvRows([['P(höher in 5 T.)',`${num(f.p_up*100,1)} %`],['Basisrate (historisch)',`${num(f.base_rate*100,1)} %`],['Rohes Modell',`${num(f.raw_model_p_up*100,1)} %`],['Erw. Schwankung 5 T.',`± ${num(f.vol_5d_pct,2)} %`],['Volatilität p. a. (Modell)',`${num(f.vol_annual_pct,1)} %`],['Backtest-Trefferquote 80-%-Bereich',f.range_coverage!=null?`${num(f.range_coverage*100,1)} %`:'—'],['Backtest-Trefferquote 50-%-Bereich',f.range_coverage50!=null?`${num(f.range_coverage50*100,1)} %`:'—'],['1 Monat (80 %)',f.month?`${val(f.month.low,s)} – ${val(f.month.high,s)}`:'—'],['Backtest-Stichprobe',f.backtest_samples?.toLocaleString(L)||'—']]):'<tr><td>Prognose wird berechnet…</td></tr>';
+    $('xModel').innerHTML=f?kvRows([['Tendenz 5 T.',`${tendInfo(f).arrow} ${tendInfo(f).word}`,tendInfo(f).up?'up':'down'],['P(höher in 5 T.)',`${num(f.p_up*100,1)} %`],['Basisrate (historisch)',`${num(f.base_rate*100,1)} %`],['Verschiebung durch VIX-Regime',`${f.tend_shift>=0?'+':'−'}${num(Math.abs(f.tend_shift||0)*100,2)} Pkt.`],['VIX aktuell',f.vix!=null?num(f.vix,2):'—'],['Tendenz-Trefferquote (Test, dieser Wert)',f.tend_hit!=null?`${num(f.tend_hit*100,1)} %`:'—'],['Rohes 22-Merkmale-Modell (nicht genutzt)',`${num(f.raw_model_p_up*100,1)} %`],['Erw. Schwankung 5 T.',`± ${num(f.vol_5d_pct,2)} %`],['Volatilität p. a. (Modell)',`${num(f.vol_annual_pct,1)} %`],['Backtest-Trefferquote 80-%-Bereich',f.range_coverage!=null?`${num(f.range_coverage*100,1)} %`:'—'],['Backtest-Trefferquote 50-%-Bereich',f.range_coverage50!=null?`${num(f.range_coverage50*100,1)} %`:'—'],['1 Monat (80 %)',f.month?`${val(f.month.low,s)} – ${val(f.month.high,s)}`:'—'],['Backtest-Stichprobe',f.backtest_samples?.toLocaleString(L)||'—']]):'<tr><td>Prognose wird berechnet…</td></tr>';
     if(f){const fut=futurePath(s,f,(s.chart?.['1J']||[[Date.now()/1000]]).slice(-1)[0][0]);$('xDays').innerHTML=`<tr><th>Tag</th><th>Mitte</th><th>Wahrscheinlich (50 %)</th><th>Möglich (80 %)</th><th>Spanne</th></tr>`+fut.map(d=>`<tr><td>${dayName(d.t)}</td><td>${val(d.mid,s)}</td><td>${val(d.low50,s)} – ${val(d.high50,s)}</td><td>${val(d.low,s)} – ${val(d.high,s)}</td><td>${pct((d.low/s.price-1)*100)} / ${pct((d.high/s.price-1)*100)}</td></tr>`).join('')}
     else $('xDays').innerHTML=''}
   function relTime(iso){if(!iso)return'';const m=(Date.now()-new Date(iso))/60000;if(isNaN(m))return'';if(m<60)return`vor ${Math.max(1,Math.round(m))} Min.`;if(m<1440)return`vor ${Math.round(m/60)} Std.`;const d=Math.round(m/1440);return`vor ${d} ${d===1?'Tag':'Tagen'}`}
@@ -541,15 +545,16 @@
   // ---------- table
   const favs=()=>store.get('mr_favorites',[]);
   const COLS={
-    simple:[['name','Name'],['price','Kurs'],['change','Heute'],['spark','Monat + Prognose'],['range','Nächste Woche wahrscheinlich'],['vol','Schwankung']],
-    expert:[['name','Name'],['price','Kurs'],['change','Heute'],['w1','1W'],['m1','1M'],['ytd','YTD'],['y1','1J'],['rsi','RSI'],['trend','Trend'],['range','Bereich 5 T. (80 %)'],['vola','Vola p. a.']]};
-  function sortVal(s,k){const a=s.an||{};return{name:s.name,price:s.price,change:s.change,spark:a.m1,w1:a.w1,m1:a.m1,ytd:a.ytd,y1:a.y1,rsi:a.rsi,trend:a.dist200,range:s.forecast?s.forecast.high_pct-s.forecast.low_pct:null,vol:s.forecast?.vol_5d_pct,vola:a.volA}[k]}
+    simple:[['name','Name'],['price','Kurs'],['change','Heute'],['tend','Tendenz'],['range','Nächste Woche wahrscheinlich'],['spark','Monat + Prognose'],['vol','Schwankung']],
+    expert:[['name','Name'],['price','Kurs'],['change','Heute'],['tend','Tendenz 5 T.'],['w1','1W'],['m1','1M'],['ytd','YTD'],['y1','1J'],['rsi','RSI'],['trend','Trend'],['range','Bereich 5 T. (80 %)'],['vola','Vola p. a.']]};
+  function sortVal(s,k){const a=s.an||{};return{name:s.name,price:s.price,change:s.change,spark:a.m1,w1:a.w1,m1:a.m1,ytd:a.ytd,y1:a.y1,rsi:a.rsi,trend:a.dist200,tend:s.forecast?s.forecast.p_up:null,range:s.forecast?s.forecast.high_pct-s.forecast.low_pct:null,vol:s.forecast?.vol_5d_pct,vola:a.volA}[k]}
   function cell(s,k){const a=s.an||{},fc=s.forecast;switch(k){
     case'name':{const on=favs().includes(s.ticker);return`<td><div class="co">${logo(s)}<span><b>${esc(s.name)}</b><small>${esc(mode==='expert'?`${s.ticker} · ${CAT_NAME[s.cat]||''}`:(s.unit||s.exchange))}</small></span><button class="fav ${on?'on':''}" data-fav="${esc(s.ticker)}" aria-label="${on?'Aus Favoriten entfernen':'Zu Favoriten'}">${on?'★':'☆'}</button></div></td>`}
     case'price':return`<td>${val(s.price,s)}</td>`;case'change':return`<td><span class="badge ${cls(s.change)}">${pct(s.change,2)}</span></td>`;
     case'spark':return`<td>${sparkFc(s)}</td>`;
     case'range':return`<td class="rng">${fc?`<span>${val(fc.low,s)} –</span> <span>${val(fc.high,s)}</span>`:'…'}</td>`;
     case'vol':return`<td>${fc?`<span class="vol ${esc(fc.risk)}">${esc(RISK[fc.risk]||fc.risk)}</span>`:''}</td>`;
+    case'tend':{if(!fc)return'<td>…</td>';const ti=tendInfo(fc);return`<td><span class="tend ${ti.up?'up':'down'}" title="${esc(ti.word)}">${ti.arrow} ${ti.pct} %</span></td>`}
     case'rsi':return`<td class="${a.rsi>=70||a.rsi<=30?'down':''}">${a.rsi!=null?num(a.rsi,0):'—'}</td>`;
     case'trend':return`<td><span class="trend ${cls(a.dist200)}">${a.dist200==null?'—':a.dist200>=0?'↗ aufwärts':'↘ abwärts'}</span></td>`;
     case'vola':return`<td>${a.volA!=null?num(a.volA,0)+' %':'—'}</td>`;
@@ -567,8 +572,8 @@
     $('rows').querySelectorAll('[data-fav]').forEach(b=>b.onclick=e=>{e.stopPropagation();const t=b.dataset.fav,l=favs();store.set('mr_favorites',l.includes(t)?l.filter(x=>x!==t):[...l,t]);renderCats();renderRows()})}
   $('search').addEventListener('input',e=>{search=e.target.value.trim().toLowerCase();if(search&&cat!=='all'){cat='all';renderCats()}renderRows()});
   $('csvBtn').onclick=()=>{const n=(v,d=2)=>v==null||!isFinite(v)?'':Number(v).toFixed(d).replace('.',',');
-    const head=['Name','Symbol','Kategorie','Kurs','Währung','Heute %','1W %','1M %','3M %','YTD %','1J %','3J %','5J %','RSI','Abstand Ø200 %','Vola p.a. %','Max. Rückgang 12M %','Beta S&P','Bereich 5T von','Bereich 5T bis','P(höher) %'];
-    const rows=visibleRows().map(s=>{const a=s.an||{},f=s.forecast||{};return[s.name,s.ticker,CAT_NAME[s.cat]||'',n(s.price,4),s.cat==='index'?'Pkt.':s.currency,n(s.change),n(a.w1),n(a.m1),n(a.m3),n(a.ytd),n(a.y1),n(a.y3),n(a.y5),n(a.rsi,1),n(a.dist200),n(a.volA,1),n(a.mdd),n(a.beta),n(f.low,4),n(f.high,4),n(f.p_up!=null?f.p_up*100:null,1)]});
+    const head=['Name','Symbol','Kategorie','Kurs','Währung','Heute %','1W %','1M %','3M %','YTD %','1J %','3J %','5J %','RSI','Abstand Ø200 %','Vola p.a. %','Max. Rückgang 12M %','Beta S&P','Bereich 5T von','Bereich 5T bis','P(höher) %','Tendenz'];
+    const rows=visibleRows().map(s=>{const a=s.an||{},f=s.forecast||{};return[s.name,s.ticker,CAT_NAME[s.cat]||'',n(s.price,4),s.cat==='index'?'Pkt.':s.currency,n(s.change),n(a.w1),n(a.m1),n(a.m3),n(a.ytd),n(a.y1),n(a.y3),n(a.y5),n(a.rsi,1),n(a.dist200),n(a.volA,1),n(a.mdd),n(a.beta),n(f.low,4),n(f.high,4),n(f.p_up!=null?f.p_up*100:null,1),f.p_up!=null?tendInfo(f).word:'']});
     const csv='﻿'+[head,...rows].map(r=>r.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(';')).join('\r\n');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`marktradar-${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);showToast('CSV gespeichert – lässt sich in Excel öffnen.')};
 
@@ -576,9 +581,11 @@
   function renderQuality(){const m=data?.model,met=m?.metrics,tr=data?.track;$('qData').textContent=`${assets.length} Werte`;if(!met)return;const r=met.range,d=met.direction;
     $('qRange').textContent=`✓ ${Math.round(r.coverage*10)} von 10`;$('qRange').className=Math.abs(r.coverage-r.target)<=.03?'good':'warn';
     $('qRangeText').textContent=`In ${Math.round(r.coverage*10)} von 10 Fällen lag der Kurs nach einer Woche wirklich im vorhergesagten Bereich – so wie geplant.${r.coverage50!=null?` Der engere „wahrscheinlich“-Bereich traf in ${num(r.coverage50*100,0)} % (Ziel 50 %).`:''}`;
-    $('qDir').textContent=d.edge?'✓ Leichter Vorteil':'✗ Nicht vorhersagbar';$('qDir').className=d.edge?'good':'warn';
-    $('qDirText').textContent=d.edge?'Das Modell lag bei der Richtung etwas öfter richtig als der übliche Trend.':`„Rauf oder runter“ traf das Modell nicht öfter als die Regel „steigt meistens“ (${num(d.accuracy_model*100,0)} % gegen ${num(d.accuracy_always_majority*100,0)} %). Darum zeigt die App die übliche Chance.`;
-    if(tr?.overall?.n){$('qLive').textContent=`${tr.overall.range_hits} von ${tr.overall.n}`;$('qLive').className=tr.overall.range_rate>=.7?'good':'warn';$('qLiveText').textContent=`gespeicherten Prognosen lagen nach einer Woche im Bereich. ${tr.pending} warten noch auf die Prüfung.`}
+    const tm=met.tendency;
+    if(tm){$('qDir').textContent=`${Math.round(tm.hit_rate*100)} von 100`;$('qDir').className=tm.significant?'good':'warn';
+      $('qDirText').textContent=`So oft lag die angezeigte Tendenz im Test richtig (Münzwurf: 50, „steigt immer“: ${Math.round(tm.hit_rate_base*100)}). ${tm.significant?'Der Vorteil ist statistisch gesichert.':'Der Vorsprung ist klein und statistisch nicht gesichert – die Richtung bleibt unsicher.'}`}
+    else{$('qDir').textContent=d.edge?'✓ Leichter Vorteil':'✗ Nicht vorhersagbar';$('qDir').className=d.edge?'good':'warn';$('qDirText').textContent=`„Rauf oder runter“ traf das Modell nicht öfter als die Regel „steigt meistens“.`}
+    if(tr?.overall?.n){$('qLive').textContent=`${tr.overall.range_hits} von ${tr.overall.n}`;$('qLive').className=tr.overall.range_rate>=.7?'good':'warn';$('qLiveText').textContent=`gespeicherten Prognosen lagen nach einer Woche im Bereich${tr.overall.dir_hits!=null?`, die Tendenz stimmte ${tr.overall.dir_hits}-mal`:''}. ${tr.pending} warten noch auf die Prüfung.`}
     else{$('qLive').textContent=tr?.pending?`${tr.pending} warten`:'—';$('qLive').className='';$('qLiveText').textContent='Jede Prognose wird gespeichert und nach einer Woche überprüft. Die Bilanz füllt sich von selbst.'}
     $('qDataText').textContent=`10 Jahre Tageskurse · ${(m.samples||0).toLocaleString(L)} Beispiele · dazu S&P 500 und Angst-Index VIX. Jeden Tag neu berechnet.`;
     const bh=met.by_horizon||{},bhTxt=Object.entries(bh).map(([k,v])=>`${k==='21'?'1 Monat':k+' T.'}: ${num(v.coverage*100,0)} % / ${num(v.coverage50*100,0)} %`).join(' · ');
@@ -627,7 +634,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=7',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=8',{updateViaCache:'none'}).catch(()=>{});
   </script>
 </body>
 </html>
