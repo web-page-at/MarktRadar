@@ -2,15 +2,15 @@
 
 Clear market overview in simple German for **43 instruments**: 20 US stocks, 9 European/Austrian stocks (SAP, Siemens, Allianz, Mercedes-Benz, ASML, LVMH, OMV, Erste Group, voestalpine), 5 indices (S&P 500, Nasdaq 100, DAX, ATX, Euro Stoxx 50), 6 commodities (gold, silver, Brent and WTI oil, natural gas, copper), Bitcoin, Ethereum and EUR/USD. Data comes from Yahoo Finance; a forecast model is retrained every trading day and keeps a live track record of its own forecasts. Only the Python standard library is used.
 
-**Simple mode:** market strip, chart with a day-by-day forecast (likely 50 % and possible 80 % range), plain-language outlook, live “Kurs-Check” (trend, last month, today's move vs. normal, RSI, position in the 12-month range), winners/losers, news, sortable list by category.
+**Simple mode:** market strip, chart with a day-by-day forecast in every time range (likely 50 % and possible 80 % range) that can be dragged back through up to 10 years of daily prices, plain-language outlook for one week and one month, mini forecast per asset in the list, live “Kurs-Check” (trend, last month, today's move vs. normal, RSI, position in the 12-month range, current news mood), winners/losers, news, sortable list by category.
 
 **Expert mode:** 50/200-day averages and Bollinger bands in the chart, performance 1W–5Y, volatility, max drawdown, beta/correlation to the S&P 500, RSI, MACD, model details (base rate, raw model probability, backtest coverage), forecast table per day and CSV export for Excel.
 
 ## Online (phone and PC)
 
-**https://web-page-at.github.io/MarktRadar/** – runs on GitHub, no PC needed. A GitHub Actions job (`.github/workflows/pages.yml`) loads the data about every 10 minutes while the US market is open (hourly otherwise; GitHub cannot schedule faster than every 5 minutes), retrains the model once per trading day and publishes the result to GitHub Pages. The trained model and the saved forecasts are kept as JSON on the `data` branch. On the iPhone: open the link in Safari → Share → **Add to Home Screen**.
+**https://web-page-at.github.io/MarktRadar/** – runs on GitHub, no PC needed. A GitHub Actions job (`.github/workflows/pages.yml`) loads prices and news, retrains the model once per trading day and publishes the result to GitHub Pages. GitHub's own timer turned out to be unreliable (33 instead of several hundred runs in ten days), so every run starts the next one itself: about every **5 minutes** on weekdays 07:00–21:30 UTC (European and US trading hours) and every 20 minutes otherwise. A half-hourly schedule only restarts the chain if it ever breaks, and a failed Pages deployment is retried once. The trained model and the saved forecasts are kept as JSON on the `data` branch. On the iPhone: open the link in Safari → Share → **Add to Home Screen**.
 
-Note: GitHub pauses scheduled jobs in public repositories after 60 days without activity; re-enable it under *Actions* if that happens.
+Each run also re-enables the workflow via the API, so GitHub's 60-day inactivity pause cannot stop it.
 
 ## Start on Windows
 
@@ -25,13 +25,13 @@ Or in PowerShell in this folder:
 
 The page opens at `http://localhost:8000`. On the very first start the server loads ten years of prices and trains the model (about 30–60 seconds); the page shows the progress. After that, data refreshes every five minutes in the background and the last data is saved, so a restart shows prices immediately.
 
-## What the model does (v2)
+## What the model does (v3)
 
-**Likely range (the part that works).** Volatility clusters, so how far a stock may move is predictable. A HAR volatility model forecasts the next 5-day volatility from 1/5/22-day high-low (Parkinson) volatility, 60-day volatility, an EWMA and the VIX. Per-stock quantiles of past scaled returns turn that into an 80% price range.
+**Likely range (the part that works).** Volatility clusters, so how far a price may move is predictable. A HAR volatility model forecasts volatility from 1/5/22-day high-low (Parkinson) volatility, 60-day volatility, an EWMA and the VIX. Since v3 there is a separate fitted and tested model for each of the next 1, 2, 3, 4 and 5 trading days and for one month (21 days); per-asset quantiles of past scaled returns give the 80 % and the 50 % range for each of them.
 
 **Direction (honestly reported).** A pooled, regularised logistic regression uses 22 features (momentum over 1–252 days, strength vs. the S&P 500, RSI, distance to 50/200-day averages, drawdown, volume, gaps, VIX level/change, market trend). Its probability is blended with each stock's historical up-rate; the blend weight is chosen out of sample. If the model has no measurable edge, the app shows the base rate and says “No reliable edge” instead of a confident-looking guess.
 
-**Validation.** Everything is tested walk-forward: train only on the past, test the next half year, repeat (12 folds, 5-day purge gap). Results on 10 years of data (Nov 2026):
+**Validation.** Everything is tested walk-forward: train only on the past, test the next half year, repeat (half-year test blocks, 21-day purge gap). Results on 10 years of data (Nov 2026):
 
 | | v1 (old) | v2 (new) |
 |---|---|---|
@@ -39,14 +39,26 @@ The page opens at `http://localhost:8000`. On the very first start the server lo
 | 5-day range | ±1.5×vol, coverage not stated (measured 84%, width 13.5%) | 80% target, measured **80.0%**, width **11.8%** (−13%), per stock 77–85% |
 | Training time | ~10 s per stock on every refresh | ~20 s for all stocks once per day, in the background |
 
+**v3 vs. v2.1** (same walk-forward test, ≈66 000 held-out forecasts per horizon, Nov 2026):
+
+| Horizon | v2.1: 80 % / 50 % range hit rate | v3: 80 % / 50 % range hit rate | v3 average 80 % width |
+|---|---|---|---|
+| 1 day | 81.7 % / 54.7 % | 80.2 % / 49.6 % | 4.6 % |
+| 3 days | 80.5 % / 53.0 % | 79.9 % / 49.1 % | 8.3 % |
+| 5 days | 80.4 % / 52.5 % | 80.0 % / 49.0 % | 10.8 % |
+| 1 month (21 days) | 79.0 % / 50.8 % | 80.0 % / 49.3 % | 23.4 % |
+
+v2.1 derived the daily bands from the 5-day range, so the inner “likely” band was too wide (hit 53–55 % instead of 50 %); v3 fits each day directly. Also tested and rejected because they did not improve held-out results: implied-volatility indices for Nasdaq, gold and oil (VXN, GVZ, OVX), the VIX term structure (VIX9D, VIX3M) and cross-sectional reversal/momentum ranks. The direction model still has no edge (AUC 0.49), so the up-probability stays at the historical base rate.
+
 **Live track record.** Every day's forecast is saved in `marktradar.sqlite3` (table `forecasts`) and scored after five trading days: did the price land in the range, and how good was the up-probability (Brier score)? The “How accurate is the model?” panel shows the result.
 
-**News.** Yahoo Finance RSS headlines get a weighted keyword/phrase sentiment with simple negation handling. It is shown as context only and is not used by the model (no historical news archive is available to validate it). Headlines are stored for later evaluation.
+**News.** Yahoo Finance RSS headlines are re-read on every run and get a weighted keyword/phrase sentiment with simple negation handling. The mood is shown in the Kurs-Check but is not used by the range model, because there is no free historical news archive to prove that it helps. Instead it is tested live: the mood is stored with every forecast and, after five trading days, the app reports how often prices rose after positive vs. negative headlines. News still reaches the forecast indirectly: when news moves the price or widens today's high–low range, the next run (≈5 min later) widens the range accordingly.
 
 ## API
 
 - `GET /api/overview` – prices, charts, forecasts, news, model metrics and track record (`?force=1` triggers a refresh)
-- `GET /api/model` – full walk-forward metrics including per-stock results
+- `GET /api/model` – full walk-forward metrics including per-stock and per-horizon results
+- `GET /api/history/<TICKER>.json` – all daily closes of one asset (non-alphanumeric characters replaced by `_`)
 - `GET /api/health` – refresh status
 
 ## iPhone and notifications

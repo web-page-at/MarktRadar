@@ -14,19 +14,25 @@ Two separate questions are answered, because they behave very differently:
 
 2. Range ("how far can it move?")
    Volatility clusters, so this part is genuinely predictable. A HAR model
-   (Corsi 2009) forecasts the next 5-day volatility from 1-, 5- and 22-day
-   Parkinson range volatility, 60-day close volatility, an EWMA and the VIX.
-   Empirical quantiles of past returns scaled by that forecast give an 80%
-   range whose coverage is checked walk-forward.
+   (Corsi 2009) forecasts volatility from 1-, 5- and 22-day Parkinson range
+   volatility, 60-day close volatility, an EWMA and the VIX.
+   v3: a separate model is fitted for every horizon (1, 2, 3, 4, 5 trading days
+   and one month = 21 days) instead of scaling the 5-day range by sqrt(time).
+   Per-asset quantiles (10/25/50/75/90 %) of past scaled returns give both the
+   80% and the 50% range for each day; coverage is checked walk-forward per
+   horizon. Tested and rejected (no out-of-sample gain): Nasdaq/gold/oil
+   implied-volatility indices and the VIX term structure.
 """
 from __future__ import annotations
 
 import math
 from math import exp, log, sqrt, sumprod
 
-HORIZON = 5
-LOWER_Q, UPPER_Q = 0.10, 0.90  # 80% range
-MODEL_VERSION = "2.1"
+HORIZON = 5                       # main forecast: one trading week
+MONTH = 21                        # about one calendar month of trading days
+HORIZONS = [1, 2, 3, 4, 5, MONTH]  # every one gets its own fitted and tested range model
+QUANTILES = [0.10, 0.25, 0.50, 0.75, 0.90]  # 80% range, 50% range, middle
+MODEL_VERSION = "3.0"
 FEATURE_NAMES = [
     "ret_1d", "ret_5d", "ret_20d", "ret_60d", "ret_120d", "ret_252d",
     "rel_spy_5d", "rel_spy_20d", "vol_ratio", "vol_level",
@@ -215,7 +221,7 @@ def _quantile(sorted_vals: list[float], q: float) -> float:
 # ---------------------------------------------------------------- datasets & training
 
 def _datasets(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, float]):
-    """Rows: (day, ticker, direction_features, vol_features, future_log_return, future_realised_vol)."""
+    """Rows: (day, ticker, direction_features, vol_features, {h: (future_log_return, future_realised_vol)})."""
     rows = []
     for ticker, s in universe.items():
         s = positive(s)
@@ -224,46 +230,60 @@ def _datasets(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, f
         n = len(c)
         lr = [0.0] + [log(c[i] / c[i - 1]) if c[i] > 0 and c[i - 1] > 0 else 0.0 for i in range(1, n)]
         # The final bar may still be trading, so it is never used as a target.
-        for i in range(n - 1 - HORIZON):
+        for i in range(n - 1 - HORIZONS[0]):
             if df[i] is None or vf[i] is None:
                 continue
-            fut = log(c[i + HORIZON] / c[i])
-            frv = sqrt(sum(lr[j] ** 2 for j in range(i + 1, i + HORIZON + 1)) / HORIZON)
-            rows.append((s["day"][i], ticker, df[i], vf[i], fut, frv))
+            tg = {}
+            for h in HORIZONS:
+                if i + h > n - 2:
+                    break
+                tg[h] = (log(c[i + h] / c[i]), sqrt(sum(lr[j] ** 2 for j in range(i + 1, i + h + 1)) / h))
+            rows.append((s["day"][i], ticker, df[i], vf[i], tg))
     rows.sort(key=lambda r: (r[0], r[1]))
     return rows
 
 
 def _fit(rows, lam: float) -> dict:
-    """Fit direction + volatility models on the given rows."""
-    z, means, sds = _standardize([r[2] for r in rows])
-    y = [1 if r[4] > 0 else 0 for r in rows]
+    """Fit the direction model (5 days) and one volatility/range model per horizon."""
+    drows = [r for r in rows if HORIZON in r[4]]
+    z, means, sds = _standardize([r[2] for r in drows])
+    y = [1 if r[4][HORIZON][0] > 0 else 0 for r in drows]
     w = fit_logit(z, y, lam)
-    hw, s2 = fit_ols([r[3] for r in rows], [log(max(r[5], 1e-4)) for r in rows])
-    state = {"logit": w, "means": means, "sds": sds, "har": hw, "har_s2": s2}
-    scaled_by: dict[str, list[float]] = {}
-    for r in rows:
-        scaled_by.setdefault(r[1], []).append(r[4] / predicted_vol(state, r[3]))
-    qs = lambda vals: [_quantile(vals, LOWER_Q), _quantile(vals, 0.5), _quantile(vals, UPPER_Q)]
-    state["q"] = qs(sorted(v for vals in scaled_by.values() for v in vals))
-    # Per-stock quantiles (fat tails differ between TSLA and BRK-B), shrunk toward the pooled ones.
-    state["q_by"] = {}
-    for t, vals in scaled_by.items():
-        own, wt = qs(sorted(vals)), len(vals) / (len(vals) + 750)
-        state["q_by"][t] = [wt * a + (1 - wt) * b for a, b in zip(own, state["q"])]
+    state = {"logit": w, "means": means, "sds": sds, "har": {}, "q": {}, "q_by": {}}
+    for h in HORIZONS:
+        hr = [r for r in rows if h in r[4]]
+        hw, s2 = fit_ols([r[3] for r in hr], [log(max(r[4][h][1], 1e-4)) for r in hr])
+        state["har"][str(h)] = [hw, s2]
+        scaled_by: dict[str, list[float]] = {}
+        for r in hr:
+            scaled_by.setdefault(r[1], []).append(r[4][h][0] / predicted_vol(state, r[3], h))
+        qs = lambda vals: [_quantile(vals, q) for q in QUANTILES]
+        pooled_q = qs(sorted(v for vals in scaled_by.values() for v in vals))
+        state["q"][str(h)] = pooled_q
+        # Per-asset quantiles (fat tails differ between TSLA and BRK-B), shrunk toward the pooled ones.
+        by = {}
+        for t, vals in scaled_by.items():
+            own, wt = qs(sorted(vals)), len(vals) / (len(vals) + 750)
+            by[t] = [wt * a + (1 - wt) * b for a, b in zip(own, pooled_q)]
+        state["q_by"][str(h)] = by
     pooled = sum(y) / len(y)
-    by: dict[str, list[int]] = {}
-    for r, yy in zip(rows, y):
-        by.setdefault(r[1], []).append(yy)
-    k = 250  # shrink each stock's up-rate toward the pooled rate
-    state["base"] = {t: (sum(v) + k * pooled) / (len(v) + k) for t, v in by.items()}
+    ups: dict[str, list[int]] = {}
+    for r, yy in zip(drows, y):
+        ups.setdefault(r[1], []).append(yy)
+    k = 250  # shrink each asset's up-rate toward the pooled rate
+    state["base"] = {t: (sum(v) + k * pooled) / (len(v) + k) for t, v in ups.items()}
     state["base_pooled"] = pooled
     return state
 
 
-def predicted_vol(state: dict, vf: list[float]) -> float:
-    """Predicted standard deviation of the HORIZON-day log return."""
-    return exp(state["har"][0] + sumprod(state["har"][1:], vf) + state["har_s2"] / 2) * sqrt(HORIZON)
+def predicted_vol(state: dict, vf: list[float], h: int = HORIZON) -> float:
+    """Predicted standard deviation of the h-day log return."""
+    w, s2 = state["har"][str(h)]
+    return exp(w[0] + sumprod(w[1:], vf) + s2 / 2) * sqrt(h)
+
+
+def _quantiles(state: dict, ticker: str, h: int) -> list[float]:
+    return state["q_by"][str(h)].get(ticker, state["q"][str(h)])
 
 
 def _raw_prob(state: dict, df: list[float]) -> float:
@@ -278,27 +298,30 @@ def train(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, float
         raise RuntimeError("Not enough history to train the model.")
     days = sorted({r[0] for r in rows})
     start = int(len(days) * 0.35)
-    preds = []  # (ticker, raw_p, base, y, fut, lo, hi, old_lo, old_hi)
+    preds = []   # direction: (ticker, raw_p, base, y)
+    ranges = {h: [] for h in HORIZONS}  # (ticker, lo80, lo50, hi50, hi80, actual)
     folds = list(range(start, len(days), test_days))
     for fi, k in enumerate(folds):
         if progress:
             progress(f"Walk-forward test {fi + 1}/{len(folds)}")
-        cutoff = days[max(0, k - HORIZON)]  # purge overlapping targets
-        t0, t1 = days[k], days[min(len(days) - 1, k + test_days)] if k + test_days < len(days) else days[-1] + 1
+        cutoff = days[max(0, k - max(HORIZONS))]  # purge: no training target may reach into the test period
+        t0, t1 = days[k], days[k + test_days] if k + test_days < len(days) else days[-1] + 1
         train_rows = [r for r in rows if r[0] < cutoff]
         test_rows = [r for r in rows if t0 <= r[0] < t1]
         if not test_rows or len(train_rows) < 1000:
             continue
         st = _fit(train_rows, lam)
         for r in test_rows:
-            pv = predicted_vol(st, r[3])
-            base = st["base"].get(r[1], st["base_pooled"])
-            q = st["q_by"].get(r[1], st["q"])
-            preds.append((r[1], _raw_prob(st, r[2]), base, 1 if r[4] > 0 else 0, r[4], q[0] * pv, q[2] * pv))
+            if HORIZON in r[4]:
+                base = st["base"].get(r[1], st["base_pooled"])
+                preds.append((r[1], _raw_prob(st, r[2]), base, 1 if r[4][HORIZON][0] > 0 else 0))
+            for h, (fut, _) in r[4].items():
+                pv, q = predicted_vol(st, r[3], h), _quantiles(st, r[1], h)
+                ranges[h].append((r[1], q[0] * pv, q[1] * pv, q[3] * pv, q[4] * pv, fut))
     if progress:
         progress("Training final model")
     state = _fit(rows, lam)
-    state["metrics"] = _evaluate(preds)
+    state["metrics"] = _evaluate(preds, ranges)
     state["alpha"] = state["metrics"]["direction"]["alpha"]
     state["edge"] = state["metrics"]["direction"]["edge"]
     state["version"] = MODEL_VERSION
@@ -317,7 +340,15 @@ def _auc(ps: list[float], ys: list[int]) -> float:
     return (rank_sum - pos * (pos + 1) / 2) / (pos * neg)
 
 
-def _evaluate(preds) -> dict:
+def _range_stats(items) -> dict:
+    n = len(items) or 1
+    return {"n": len(items),
+            "coverage": round(sum(p[1] <= p[5] <= p[4] for p in items) / n, 3),
+            "coverage50": round(sum(p[2] <= p[5] <= p[3] for p in items) / n, 3),
+            "avg_width_pct": round(sum(exp(p[4]) - exp(p[1]) for p in items) / n * 100, 2)}
+
+
+def _evaluate(preds, ranges) -> dict:
     n = len(preds)
     ys = [p[3] for p in preds]
     brier_base = sum((p[2] - p[3]) ** 2 for p in preds) / n
@@ -330,20 +361,19 @@ def _evaluate(preds) -> dict:
     acc_model = sum((p[1] > 0.5) == bool(p[3]) for p in preds) / n
     acc_base = max(sum(ys), n - sum(ys)) / n
     # Edge test: does the blended probability beat the base-rate forecast?
-    # z-score of the per-sample Brier improvement (crude, ignores overlap → conservative threshold).
+    # z-score of the per-sample Brier improvement (overlapping windows → effective sample size n / HORIZON).
     diffs = [(p[2] - p[3]) ** 2 - (p[2] + best_alpha * (p[1] - p[2]) - p[3]) ** 2 for p in preds]
     md = sum(diffs) / n
     sd = sqrt(sum((d - md) ** 2 for d in diffs) / max(1, n - 1)) or 1e-9
-    z = md / (sd / sqrt(n / HORIZON))  # effective sample size: overlapping 5-day windows
+    z = md / (sd / sqrt(n / HORIZON))
     edge = best_alpha > 0 and z > 2.0
     per_stock = {}
-    for t in sorted({p[0] for p in preds}):
-        sub = [p for p in preds if p[0] == t]
-        cov = sum(p[5] <= p[4] <= p[6] for p in sub) / len(sub)
-        per_stock[t] = {"n": len(sub), "range_coverage": round(cov, 3),
-                        "up_rate": round(sum(p[3] for p in sub) / len(sub), 3),
-                        "avg_width_pct": round(sum(exp(p[6]) - exp(p[5]) for p in sub) / len(sub) * 100, 2)}
-    coverage = sum(p[5] <= p[4] <= p[6] for p in preds) / n
+    main = ranges[HORIZON]
+    for t in sorted({p[0] for p in main}):
+        sub = [p for p in main if p[0] == t]
+        ups = [p[3] for p in preds if p[0] == t]
+        per_stock[t] = {**_range_stats(sub), "range_coverage": _range_stats(sub)["coverage"],
+                        "up_rate": round(sum(ups) / len(ups), 3) if ups else None}
     return {
         "samples": n,
         "direction": {
@@ -352,16 +382,17 @@ def _evaluate(preds) -> dict:
             "accuracy_always_majority": round(acc_base, 3),
             "brier_skill_raw_model": round(1 - model_brier / brier_base, 4),
             "brier_skill_blended": round(1 - best_brier / brier_base, 4),
-            "alpha": best_alpha, "edge": edge, "z": round(z, 2),
+            # Without a proven edge the model is not allowed to move the probability at all.
+            "alpha": best_alpha if edge else 0.0, "edge": edge, "z": round(z, 2),
         },
-        "range": {"target": round(UPPER_Q - LOWER_Q, 2), "coverage": round(coverage, 3),
-                  "avg_width_pct": round(sum(exp(p[6]) - exp(p[5]) for p in preds) / n * 100, 2)},
+        "range": {"target": round(QUANTILES[4] - QUANTILES[0], 2), **_range_stats(main)},
+        "by_horizon": {str(h): _range_stats(v) for h, v in ranges.items()},
         "per_stock": per_stock,
     }
 
 
 def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict[int, float], price: float) -> dict | None:
-    """Forecast for the latest bar of one stock."""
+    """Forecast for the latest bar of one asset: day-by-day ranges for 1–5 trading days and a 1-month range."""
     df = direction_features(s, spy, vix)[-1]
     vf = vol_features(s, vix)[-1]
     if df is None or vf is None or not price:
@@ -369,16 +400,26 @@ def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict
     base = state["base"].get(ticker, state["base_pooled"])
     raw = _raw_prob(state, df)
     p_up = base + state["alpha"] * (raw - base)
-    pv = predicted_vol(state, vf)
-    q_lo, q_mid, q_hi = state.get("q_by", {}).get(ticker, state["q"])
+    dp = 5 if price < 20 else 2
+
+    def rng(h):
+        pv, q = predicted_vol(state, vf, h), _quantiles(state, ticker, h)
+        px = [round(price * exp(x * pv), dp) for x in q]
+        return {"k": h, "low": px[0], "low50": px[1], "mid": px[2], "high50": px[3], "high": px[4],
+                "low_pct": round((exp(q[0] * pv) - 1) * 100, 2), "high_pct": round((exp(q[4] * pv) - 1) * 100, 2), "pv": pv}
+
+    days = [rng(h) for h in HORIZONS if h <= HORIZON]
+    week, month = days[-1], rng(MONTH)
+    pv = week.pop("pv")
+    for d in days:
+        d.pop("pv", None)
+    month.pop("pv")
     annual = pv / sqrt(HORIZON) * sqrt(252)
-    lean = p_up - 0.5
     if state["edge"] and abs(p_up - base) >= 0.04:
         signal = "Leaning higher" if p_up > base else "Leaning lower"
     else:
         signal = "No reliable edge"
     stock_metrics = state["metrics"]["per_stock"].get(ticker, {})
-    dp = 5 if price < 20 else 2
     return {
         "horizon": HORIZON,
         "p_up": round(p_up, 3),
@@ -386,15 +427,16 @@ def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict
         "raw_model_p_up": round(raw, 3),
         "signal": signal,
         "edge": bool(state["edge"] and signal != "No reliable edge"),
-        "lean": round(lean, 3),
-        "low": round(price * exp(q_lo * pv), dp),
-        "mid": round(price * exp(q_mid * pv), dp),
-        "high": round(price * exp(q_hi * pv), dp),
-        "low_pct": round((exp(q_lo * pv) - 1) * 100, 2),
-        "high_pct": round((exp(q_hi * pv) - 1) * 100, 2),
+        "lean": round(p_up - 0.5, 3),
+        "low": week["low"], "mid": week["mid"], "high": week["high"],
+        "low50": week["low50"], "high50": week["high50"],
+        "low_pct": week["low_pct"], "high_pct": week["high_pct"],
+        "days": days,
+        "month": month,
         "vol_5d_pct": round(pv * 100, 2),
         "vol_annual_pct": round(annual * 100, 1),
         "risk": "High" if annual > 0.45 else "Elevated" if annual > 0.30 else "Moderate" if annual > 0.18 else "Low",
-        "range_coverage": stock_metrics.get("range_coverage"),
+        "range_coverage": stock_metrics.get("coverage"),
+        "range_coverage50": stock_metrics.get("coverage50"),
         "backtest_samples": stock_metrics.get("n", 0),
     }

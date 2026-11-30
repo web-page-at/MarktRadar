@@ -1,13 +1,16 @@
 # Builds MarktRadar as a static site and publishes it on GitHub Pages.
-# Runs every 10 minutes while the US market is open, hourly otherwise (crypto trades 24/7).
+#
+# GitHub's own timer ("schedule") is unreliable: it often skips runs for hours.
+# So every run starts the next one itself when it is done (a self-renewing chain):
+#   - about every 5 minutes while European or US markets are open (Mon–Fri ~07:00–21:30 UTC)
+#   - about every 20 minutes otherwise (crypto trades 24/7)
+# The schedule below only restarts the chain if it ever breaks.
 # Model and saved forecasts are kept as JSON on the `data` branch.
 name: Update MarktRadar
 
 on:
   schedule:
-    - cron: "*/10 13-21 * * 1-5"
-    - cron: "7 0-12,22-23 * * 1-5"
-    - cron: "7 * * * 0,6"
+    - cron: "*/30 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -16,6 +19,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: write
 
 concurrency:
   group: marktradar
@@ -24,11 +28,14 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      - name: Note start time
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -45,6 +52,7 @@ jobs:
           fi
 
       - name: Load data, forecast, build site
+        id: build
         run: python server.py --build site --state state
 
       - name: Save state
@@ -58,11 +66,37 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -q -m "State $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:data
+          for i in 1 2 3; do
+            git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:data && break
+            sleep 10
+          done
 
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
+      # GitHub's artifact service sometimes fails for a moment; try a second time.
       - id: deploy
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Wait before second deploy attempt
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      - name: Start the next update
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          now=$(date -u +%s); dow=$(date -u +%u); hm=$((10#$(date -u +%H%M)))
+          if [ "$dow" -le 5 ] && [ "$hm" -ge 645 ] && [ "$hm" -le 2130 ]; then cycle=300; else cycle=1200; fi
+          wait=$(( cycle - (now - STARTED) ))
+          if [ "$wait" -gt 0 ]; then echo "Next update in ${wait}s"; sleep "$wait"; fi
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+          # Keeps the backup schedule alive (GitHub pauses schedules after 60 days without activity).
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/pages.yml/enable" >/dev/null || true

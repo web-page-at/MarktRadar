@@ -160,6 +160,8 @@ def init_db() -> None:
             created TEXT, target_day TEXT, actual REAL, up INTEGER, in_range INTEGER, evaluated TEXT,
             PRIMARY KEY(ticker, asof))""")
         con.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT, updated TEXT)")
+        if "news_tone" not in {r[1] for r in con.execute("PRAGMA table_info(forecasts)")}:
+            con.execute("ALTER TABLE forecasts ADD COLUMN news_tone REAL")
 
 
 def kv_get(key: str):
@@ -271,6 +273,7 @@ _daily: dict[str, dict] = {}          # ticker -> {"series":..., "full_at": epoc
 _status = {"phase": "starting", "message": "Starting…", "error": None, "refreshing": False, "last_attempt": None}
 _snapshot: dict | None = None
 _model_state: dict | None = None
+_universe: dict[str, dict] = {}    # latest daily series per ticker (for /api/history)
 _wake = threading.Event()
 _train_lock = threading.Lock()
 
@@ -340,10 +343,11 @@ def record_forecasts(stocks: list[dict], universe: dict, session_open: bool) -> 
             if not fc or not series:
                 continue
             asof = day_str(series["day"][-1])
-            con.execute("""INSERT INTO forecasts(ticker,asof,price,p_up,low,high,horizon,version,created) VALUES(?,?,?,?,?,?,?,?,?)
+            con.execute("""INSERT INTO forecasts(ticker,asof,price,p_up,low,high,horizon,version,created,news_tone) VALUES(?,?,?,?,?,?,?,?,?,?)
                            ON CONFLICT(ticker,asof) DO UPDATE SET price=excluded.price,p_up=excluded.p_up,low=excluded.low,
-                           high=excluded.high,created=excluded.created WHERE forecasts.evaluated IS NULL""",
-                        (s["ticker"], asof, s["price"], fc["p_up"], fc["low"], fc["high"], fc["horizon"], model.MODEL_VERSION, now_iso()))
+                           high=excluded.high,created=excluded.created,version=excluded.version,news_tone=excluded.news_tone
+                           WHERE forecasts.evaluated IS NULL""",
+                        (s["ticker"], asof, s["price"], fc["p_up"], fc["low"], fc["high"], fc["horizon"], model.MODEL_VERSION, now_iso(), s.get("newsTone")))
         pending = con.execute("SELECT * FROM forecasts WHERE evaluated IS NULL").fetchall()
         for row in pending:
             series = universe.get(row["ticker"])
@@ -380,7 +384,15 @@ def track_record() -> dict:
     by = {}
     for r in rows:
         by.setdefault(r["ticker"], []).append(r)
-    return {"overall": summarise(rows), "pending": open_count,
+    # Forward test of the news mood: did assets with positive headlines rise more often than those with negative ones?
+    keys = rows[0].keys() if rows else []
+    toned = [r for r in rows if "news_tone" in keys and r["news_tone"] is not None]
+    pos = [r["up"] for r in toned if r["news_tone"] >= 0.2]
+    neg = [r["up"] for r in toned if r["news_tone"] <= -0.2]
+    news = {"n_pos": len(pos), "n_neg": len(neg),
+            "up_after_pos": round(sum(pos) / len(pos), 3) if pos else None,
+            "up_after_neg": round(sum(neg) / len(neg), 3) if neg else None}
+    return {"overall": summarise(rows), "pending": open_count, "news": news,
             "by_ticker": {t: {**summarise(v), "recent": [{"asof": r["asof"], "target": r["target_day"], "price": r["price"], "actual": r["actual"],
                                                           "low": r["low"], "high": r["high"], "in_range": bool(r["in_range"]), "p_up": r["p_up"]} for r in v[:5]]}
                           for t, v in by.items()}}
@@ -398,6 +410,18 @@ def chart_series(daily: dict, intraday: dict | None) -> dict:
     else:
         out["1T"], out["1W"] = [], pts(daily, range(max(0, n - 5), n))
     return out
+
+
+def safe_name(ticker: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "_", ticker)
+
+
+def history_payload(ticker: str) -> dict | None:
+    """Full daily history (timestamps + closes) so the chart can be moved back in time."""
+    s = _universe.get(ticker)
+    if not s:
+        return None
+    return {"ticker": ticker, "t": s["t"], "c": [float(f"{x:.5g}") for x in s["c"]]}
 
 
 def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, news: list[dict], state: dict | None,
@@ -444,6 +468,8 @@ def refresh() -> None:
     for t, e in errors.items():
         print(f"{t}: {e}")
     stocks_data = {t: universe[t] for t in SYMBOLS if t in universe}
+    global _universe
+    _universe = stocks_data
     if not stocks_data:
         raise RuntimeError("Yahoo Finance is unavailable or returned no price data.")
     spy = dict(zip(universe["SPY"]["day"], universe["SPY"]["c"])) if "SPY" in universe else {}
@@ -466,7 +492,7 @@ def refresh() -> None:
         _snapshot = {
             "mode": "live", "provider": "Yahoo Finance", "updated_at": now_iso(), "market": session,
             "stocks": stocks, "missing": sorted(set(SYMBOLS) - set(stocks_data)),
-            "model": {"ready": bool(state), "version": model.MODEL_VERSION, "horizon": model.HORIZON,
+            "model": {"ready": bool(state), "version": model.MODEL_VERSION, "horizon": model.HORIZON, "month": model.MONTH,
                       "trained_at": state.get("trained_at") if state else None, "samples": state.get("trained_on") if state else None,
                       "metrics": {k: v for k, v in metrics.items() if k != "per_stock"} if metrics else None,
                       "features": model.FEATURE_NAMES},
@@ -547,6 +573,11 @@ class Handler(SimpleHTTPRequestHandler):
             if not st:
                 return self.send_json({"ready": False}, 503)
             return self.send_json({k: st[k] for k in ("version", "trained_at", "trained_on", "metrics", "alpha", "edge", "train_seconds") if k in st})
+        if url.path.startswith("/api/history/"):
+            name = url.path.rsplit("/", 1)[-1].removesuffix(".json")
+            ticker = next((t for t in _universe if safe_name(t) == name), None)
+            payload = history_payload(ticker) if ticker else None
+            return self.send_json(payload) if payload else self.send_json({"error": "unknown"}, 404)
         if url.path == "/api/health":
             return self.send_json({"ok": True, "status": _status})
         if url.path.endswith((".py", ".sqlite3", ".bat")) or "/." in url.path or url.path.startswith(("/__pycache__", "/.venv")):
@@ -579,7 +610,7 @@ def main() -> None:
 
 
 STATIC_FILES = ["index.html", "sw.js", "manifest.webmanifest", "icon.svg"]
-STATIC_REFRESH_SECONDS = 600  # GitHub Actions schedule during market hours
+STATIC_REFRESH_SECONDS = 300  # self-renewing GitHub Actions chain during market hours
 
 
 def build_static(out_dir: Path, state_dir: Path) -> None:
@@ -617,6 +648,9 @@ def build_static(out_dir: Path, state_dir: Path) -> None:
     (out_dir / "api" / "overview").write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
     st = _model_state or {}
     (out_dir / "api" / "model").write_text(json.dumps({k: st[k] for k in ("version", "trained_at", "trained_on", "metrics", "alpha", "edge", "train_seconds") if k in st}), encoding="utf-8")
+    (out_dir / "api" / "history").mkdir(exist_ok=True)
+    for t in _universe:
+        (out_dir / "api" / "history" / f"{safe_name(t)}.json").write_text(json.dumps(history_payload(t), separators=(",", ":")), encoding="utf-8")
     (out_dir / ".nojekyll").write_text("")
     if _model_state:
         model_file.write_text(json.dumps(_model_state), encoding="utf-8")
