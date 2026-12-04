@@ -60,7 +60,7 @@
     .subline{color:var(--muted);font-size:13.5px}
     .status{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line-2);background:var(--panel);border-radius:99px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--ink-2)}
     .status i{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px var(--green-bg)}
-    .mkt{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:var(--muted);margin-left:4px;white-space:nowrap}.mkt i{width:7px;height:7px;border-radius:50%;background:var(--gold)}.mkt.on{color:var(--green-ink)}.mkt.on i{background:var(--green)}
+    .mkt{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:var(--muted);margin-left:4px;white-space:nowrap}.mkt i{width:7px;height:7px;border-radius:50%;background:var(--gold)}.mkt.on{color:var(--green-ink)}.mkt.on i{background:var(--green)}.mkt.warn{color:var(--red-ink);white-space:normal}.mkt.warn i{background:var(--red)}
     .status.closed i{background:var(--gold);box-shadow:0 0 0 3px var(--gold-bg)}.status.warn i{background:var(--red);box-shadow:0 0 0 3px var(--red-bg)}
     .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
     .ptitle{font-weight:700;font-size:15px;margin:0;letter-spacing:-.2px}.pmeta{color:var(--muted);font-size:12px;margin-top:2px}
@@ -604,12 +604,12 @@
     $('qDataText').textContent=`10 Jahre Tageskurse · ${(m.samples||0).toLocaleString(L)} Beispiele · dazu S&P 500 und Angst-Index VIX. Jeden Tag neu berechnet.`;
     const bh=met.by_horizon||{},bhTxt=Object.entries(bh).map(([k,v])=>`${k==='21'?'1 Monat':k+' T.'}: ${num(v.coverage*100,0)} % / ${num(v.coverage50*100,0)} %`).join(' · ');
     const nt=tr?.news,ntTxt=nt&&(nt.n_pos+nt.n_neg)?`Nachrichten-Test (live): nach positiven Meldungen stieg der Kurs in ${nt.up_after_pos!=null?num(nt.up_after_pos*100,0)+' %':'—'} von ${nt.n_pos} Fällen, nach negativen in ${nt.up_after_neg!=null?num(nt.up_after_neg*100,0)+' %':'—'} von ${nt.n_neg} Fällen.`:'Nachrichten-Test (live): Die Stimmung der Schlagzeilen wird mit jeder Prognose gespeichert und nach einer Woche geprüft – die Auswertung füllt sich von selbst.';
-    $('tech').innerHTML=`Zeitraum 5 Handelstage · ${m.features.length} Merkmale · Modell v${esc(m.version)}, berechnet ${m.trained_at?new Date(m.trained_at).toLocaleString(L):'—'}<br>Bereich (80-%-Intervall, HAR-Volatilitätsmodell): Abdeckung ${num(r.coverage*100,1)} %, Ø Breite ${num(r.avg_width_pct,1)} %, ${met.samples.toLocaleString(L)} Tests<br>Richtung (logistische Regression): ${num(d.accuracy_model*100,1)} % vs. ${num(d.accuracy_always_majority*100,1)} % „immer rauf“, AUC ${num(d.auc,2)} (0,50 = Zufall)<br>„Wahrscheinlich“ im Chart ≈ 50-%-Bereich, „möglich“ = 80-%-Bereich. Kurs-Check-Indikatoren werden im Browser aus den Tageskursen berechnet.<br>Trefferquote je Zeitraum (80-%-Bereich / 50-%-Bereich, Ziel 80 % / 50 %): ${bhTxt||'—'}<br>${ntTxt}`}
+    $('tech').innerHTML=`Zeitraum 5 Handelstage (Bereich zusätzlich 1–4 Tage und 1 Monat) · Modell v${esc(m.version)}, berechnet ${m.trained_at?new Date(m.trained_at).toLocaleString(L):'—'}<br>Bereich (80-%-Intervall, HAR-Volatilitätsmodell): Abdeckung ${num(r.coverage*100,1)} %, Ø Breite ${num(r.avg_width_pct,1)} %, ${met.samples.toLocaleString(L)} Tests<br>Tendenz (eigene Aufwärtsquote je Wert + Marktangst VIX): ${met.tendency?`Trefferquote ${num(met.tendency.hit_rate*100,1)} % vs. ${num(met.tendency.hit_rate_base*100,1)} % „immer die häufigere Richtung“, t = ${num(met.tendency.t,2)} (ab 2 gesichert)`:'—'} · zum Vergleich 22-Merkmale-Modell: AUC ${num(d.auc,2)} (0,50 = Zufall)<br>„Wahrscheinlich“ im Chart ≈ 50-%-Bereich, „möglich“ = 80-%-Bereich. Kennzahlen und Kurs-Check-Indikatoren rechnet der Server aus allen Tageskursen der letzten 10 Jahre.<br>Trefferquote je Zeitraum (80-%-Bereich / 50-%-Bereich, Ziel 80 % / 50 %): ${bhTxt||'—'}<br>${ntTxt}`}
 
   // ---------- selection, mode, status
   function pick(t,scroll){if(t!==selected)resetView();selected=t;store.set('mr_sel',t);renderSelected();renderStrip();renderRows();if(scroll)$('chartPanel').scrollIntoView({behavior:'smooth',block:'start'})}
   function renderSelected(){const s=current();if(!s)return;const lg=$('heroLogo');lg.textContent=s.mark;lg.style.background=s.color;$('heroName').textContent=s.name;
-    $('heroSub').innerHTML=esc([mode==='expert'?s.ticker:null,s.exchange,s.unit,s.cat==='commodity'?'Terminkontrakt':''].filter(Boolean).join(' · '))+(s.open!=null?` <span class="mkt ${s.open?'on':''}"><i></i>${s.open?'Handel läuft':'Börse geschlossen'}</span>`:'');
+    $('heroSub').innerHTML=esc([mode==='expert'?s.ticker:null,s.exchange,s.unit,s.cat==='commodity'?'Terminkontrakt':''].filter(Boolean).join(' · '))+(s.stale?` <span class="mkt warn"><i></i>Stand ${new Date(s.at).toLocaleTimeString(L,{hour:'2-digit',minute:'2-digit'})} Uhr – Yahoo liefert gerade keine neuen Daten</span>`:s.open!=null?` <span class="mkt ${s.open?'on':''}"><i></i>${s.open?'Handel läuft':'Börse geschlossen'}</span>`:'');
     $('heroPrice').textContent=val(s.price,s);$('heroChange').innerHTML=`<span class="${cls(s.change)}">${pct(s.change,2)}</span> <span class="muted" style="font-weight:500">${dayWord(s)}</span>`;
     renderChart();renderOutlook();renderLive();renderCheck();renderExpert();renderNews()}
   function setMode(m){mode=m;store.set('mr_mode',m);document.body.classList.toggle('expert',m==='expert');document.querySelectorAll('.mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));if(assets.length){renderSelected();renderRows()}}
@@ -632,7 +632,7 @@
     if(msgs.length&&navigator.serviceWorker){try{(await navigator.serviceWorker.ready).showNotification('MarktRadar',{body:msgs.slice(0,4).join('\n'),icon:'./icon.svg',tag:'mr'})}catch{}}}
 
   // ---------- loading
-  let timer=null,lastUpdate=null;const again=ms=>{clearTimeout(timer);timer=setTimeout(load,ms)};
+  let timer=null,lastUpdate=null;const again=ms=>{clearTimeout(timer);timer=setTimeout(()=>{if(document.hidden&&data)again(ms);else load()},ms)};
   async function load(force=false){
     try{if(data&&!force){const q=await fetch(`api/stamp.json?t=${Date.now()}`,{cache:'no-store'}).catch(()=>null);
         const st=q&&q.ok?await q.json().catch(()=>null):null;if(st&&st.updated_at===lastUpdate&&!st.status?.refreshing){renderStatus();again(POLL_MS);return}}
@@ -650,7 +650,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=10',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=11',{updateViaCache:'none'}).catch(()=>{});
   </script>
 </body>
 </html>

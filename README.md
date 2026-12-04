@@ -12,6 +12,8 @@ Clear market overview in simple German for **43 instruments**: 20 US stocks, 9 E
 
 Each run also re-enables the workflow via the API, so GitHub's 60-day inactivity pause cannot stop it.
 
+**When Yahoo fails.** If one asset cannot be loaded, the page keeps its last good data and marks it with the time it is from. If the S&P 500 or VIX series fails, the last saved series is used, so forecasts never disappear. A live quote that is more than 40 % away from the last close is treated as broken and replaced by that close. The fallbacks are kept in `backup.json` on the `data` branch. The page checks a tiny stamp file every minute (not while the tab is in the background) and only then downloads new data.
+
 ## Start on Windows
 
 1. Install Python 3.12 or later.
@@ -65,7 +67,7 @@ v2.1 derived the daily bands from the 5-day range, so the inner “likely” ban
 
 ## iPhone and notifications
 
-The page is installable as a PWA. For the iPhone the server must be reachable on your Wi-Fi: start it with `$env:HOST="0.0.0.0"; .venv\Scripts\python.exe server.py` and open `http://<PC-IP>:8000`. iOS notifications need HTTPS and a home-screen installation. While the page is open and notifications are allowed, it alerts on daily moves of ±3% and strongly positive/negative new headlines.
+The page is installable as a PWA. For the iPhone the server must be reachable on your Wi-Fi: start it with `$env:HOST="0.0.0.0"; .venv\Scripts\python.exe server.py` and open `http://<PC-IP>:8000`. iOS notifications need HTTPS and a home-screen installation. While the page is open and notifications are allowed, it alerts once per day when a favourite (or, without favourites, one of the assets in the top strip) moves ±3 % or more.
 
 ## Data and model limits
 

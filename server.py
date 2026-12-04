@@ -278,6 +278,8 @@ _universe: dict[str, dict] = {}    # latest daily series per ticker (for /api/hi
 _live: dict[str, list] = {}         # every recalculated forecast of the last 48 h: [time, price, p_up, low, mid, high]
 LIVE_KEEP_SECONDS = 48 * 3600
 _live_rid: dict[str, str] = {}      # refresh in which each ticker's last live entry was written
+_last_stocks: dict[str, dict] = {}  # last good entry per asset: shown (marked stale) if Yahoo fails for it once
+_market_backup: dict[str, dict] = {}  # last good SPY / VIX / VIX3M closes: forecasts keep working if one fails
 
 
 def attach_live(stocks: list[dict]) -> None:
@@ -314,11 +316,16 @@ def set_status(**kw) -> None:
 
 def load_daily(ticker: str) -> dict:
     entry = _daily.get(ticker)
-    if entry and time.time() - entry["full_at"] < FULL_HISTORY_SECONDS:
-        recent, _ = yahoo_chart(ticker, "1mo", "1d")
-        entry["series"] = merge_series(entry["series"], recent)
-        return entry["series"]
-    series, _ = yahoo_chart(ticker, "10y", "1d")
+    try:
+        if entry and time.time() - entry["full_at"] < FULL_HISTORY_SECONDS:
+            recent, _ = yahoo_chart(ticker, "1mo", "1d")
+            entry["series"] = merge_series(entry["series"], recent)
+            return entry["series"]
+        series, _ = yahoo_chart(ticker, "10y", "1d")
+    except Exception:
+        if entry:  # Yahoo hiccup: keep using the series from the last refresh
+            return entry["series"]
+        raise
     if len(series["c"]) < 300:
         raise RuntimeError(f"{ticker}: only {len(series['c'])} daily bars")
     _daily[ticker] = {"series": series, "full_at": time.time()}
@@ -564,6 +571,9 @@ def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, ne
     meta_info = SYMBOLS[ticker]
     iseries, imeta = intraday if intraday else (None, {})
     price = float(imeta.get("regularMarketPrice") or daily["rc"][-1])
+    if not 0.6 < price / daily["rc"][-1] < 1.6:  # a broken quote must not reach the forecast
+        print(f"{ticker}: implausible live price {price} vs. close {daily['rc'][-1]}; using the close")
+        price = float(daily["rc"][-1])
     prev = imeta.get("previousClose")
     if not prev:
         prev = daily["rc"][-2] if len(daily["rc"]) > 1 else price
@@ -574,7 +584,7 @@ def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, ne
     session = market_session(imeta) if imeta else {"open": False, "start": None, "end": None}
     an = analytics(daily, price, change, ref if ref is not daily else None, meta_info["cat"] == "crypto" and ticker != "EURUSD=X")
     return {
-        "ticker": ticker, **meta_info, "price": round(price, 5 if price < 20 else 2), "prevClose": round(float(prev), 5 if price < 20 else 2), "change": round(change, 3), "dayHigh": imeta.get("regularMarketDayHigh"), "dayLow": imeta.get("regularMarketDayLow"),
+        "ticker": ticker, **meta_info, "at": now_iso(), "price": round(price, 5 if price < 20 else 2), "prevClose": round(float(prev), 5 if price < 20 else 2), "change": round(change, 3), "dayHigh": imeta.get("regularMarketDayHigh"), "dayLow": imeta.get("regularMarketDayLow"),
         "yearHigh": float(f"{max(year):.6g}"), "yearLow": float(f"{min(year):.6g}"), "marketTime": imeta.get("regularMarketTime"),
         "open": session["open"], "sessionStart": session["start"], "sessionEnd": session["end"],
         "forecast": fc, "news": news[:5], "newsTone": round(sum(rated) / len(rated), 2) if rated else None,
@@ -610,6 +620,12 @@ def refresh() -> None:
     _universe = stocks_data
     if not stocks_data:
         raise RuntimeError("Yahoo Finance is unavailable or returned no price data.")
+    for t in MARKET:
+        if t in universe:
+            _market_backup[t] = {"day": universe[t]["day"], "c": universe[t]["c"]}
+        elif t in _market_backup:
+            print(f"{t}: using the saved series")
+            universe[t] = _market_backup[t]
     spy = dict(zip(universe["SPY"]["day"], universe["SPY"]["c"])) if "SPY" in universe else {}
     vix = dict(zip(universe["^VIX"]["day"], universe["^VIX"]["c"])) if "^VIX" in universe else {}
     vix3m = dict(zip(universe["^VIX3M"]["day"], universe["^VIX3M"]["c"])) if "^VIX3M" in universe else {}
@@ -629,10 +645,18 @@ def refresh() -> None:
         if state:
             attach_live(stocks)
             record_forecasts(stocks, stocks_data, {x["ticker"]: x["open"] for x in stocks})
+        for x in stocks:
+            _last_stocks[x["ticker"]] = x
+        have = {x["ticker"] for x in stocks}
+        for t in SYMBOLS:  # keep the list complete: last good data, clearly marked as not current
+            if t not in have and t in _last_stocks:
+                stocks.append({**_last_stocks[t], "stale": True, "open": False})
+        order = list(SYMBOLS)
+        stocks.sort(key=lambda x: order.index(x["ticker"]))
         metrics = state["metrics"] if state else None
         _snapshot = {
             "mode": "live", "provider": "Yahoo Finance", "updated_at": now_iso(), "market": session,
-            "stocks": stocks, "missing": sorted(set(SYMBOLS) - set(stocks_data)),
+            "stocks": stocks, "missing": sorted(set(SYMBOLS) - {x["ticker"] for x in stocks if not x.get("stale")}),
             "model": {"ready": bool(state), "version": model.MODEL_VERSION, "horizon": model.HORIZON, "month": model.MONTH,
                       "trained_at": state.get("trained_at") if state else None, "samples": state.get("trained_on") if state else None,
                       "metrics": {k: v for k, v in metrics.items() if k != "per_stock"} if metrics else None,
@@ -741,6 +765,7 @@ def main() -> None:
     _snapshot = kv_get("snapshot")  # last saved data: the page is usable instantly after a restart
     _model_state = kv_get("model")
     _live.update(kv_get("live") or {})
+    _last_stocks.update({x["ticker"]: x for x in (_snapshot or {}).get("stocks", []) if not x.get("stale")})
     if _model_state and _model_state.get("version") != model.MODEL_VERSION:
         _model_state = None
     if _snapshot and (_snapshot.get("model") or {}).get("version") != model.MODEL_VERSION:
@@ -788,6 +813,14 @@ def build_static(out_dir: Path, state_dir: Path) -> None:
             _live.update(json.loads(live_file.read_text(encoding="utf-8")))
         except ValueError:
             pass
+    backup_file = state_dir / "backup.json"
+    if backup_file.exists():
+        try:
+            b = json.loads(backup_file.read_text(encoding="utf-8"))
+            _market_backup.update(b.get("market", {}))
+            _last_stocks.update(b.get("stocks", {}))
+        except ValueError:
+            pass
     if forecast_file.exists():
         rows = json.loads(forecast_file.read_text(encoding="utf-8"))
         with db() as con:
@@ -817,6 +850,7 @@ def build_static(out_dir: Path, state_dir: Path) -> None:
         rows = [dict(r) for r in con.execute("SELECT * FROM forecasts ORDER BY asof, ticker")]
     forecast_file.write_text(json.dumps(rows, indent=0), encoding="utf-8")
     live_file.write_text(json.dumps(_live, separators=(",", ":")), encoding="utf-8")
+    backup_file.write_text(json.dumps({"market": _market_backup, "stocks": _last_stocks}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (out_dir / "api" / "live").mkdir(exist_ok=True)
     for t in _live:
         payload = live_payload(t)
