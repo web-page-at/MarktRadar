@@ -50,13 +50,14 @@ The page opens at `http://localhost:8000`. On the very first start the server lo
 
 v2.1 derived the daily bands from the 5-day range, so the inner “likely” band was too wide (hit 53–55 % instead of 50 %); v3 fits each day directly. Also tested and rejected because they did not improve held-out results: implied-volatility indices for Nasdaq, gold and oil (VXN, GVZ, OVX), the VIX term structure (VIX9D, VIX3M) and cross-sectional reversal/momentum ranks. The direction model still has no edge (AUC 0.49), so the up-probability stays at the historical base rate.
 
-**Live track record.** Every day's forecast is saved in `marktradar.sqlite3` (table `forecasts`) and scored after five trading days: did the price land in the range, and how good was the up-probability (Brier score)? The “How accurate is the model?” panel shows the result.
+**Live track record.** Every day's forecast is saved in `marktradar.sqlite3` (table `forecasts`) and scored after five trading days: did the price land in the range, did the tendency point the right way, and how good was the up-probability (Brier score)? The “How accurate is the model?” panel shows the result. Each asset uses its own trading session: a day that is still trading (crypto every day, European stocks in the morning, futures overnight) is never used as the final close, and a forecast is opened again if it was scored too early. A forecast dated on a day that later disappears from the data (holiday or weekend bar) counts from the next trading day.
 
 **News.** Yahoo Finance RSS headlines are re-read on every run and get a weighted keyword/phrase sentiment with simple negation handling. The mood is shown in the Kurs-Check but is not used by the range model, because there is no free historical news archive to prove that it helps. Instead it is tested live: the mood is stored with every forecast and, after five trading days, the app reports how often prices rose after positive vs. negative headlines. News still reaches the forecast indirectly: when news moves the price or widens today's high–low range, the next run (≈5 min later) widens the range accordingly.
 
 ## API
 
-- `GET /api/overview` – prices, charts, forecasts, news, model metrics and track record (`?force=1` triggers a refresh)
+- `GET /api/overview` – prices, trading state per asset, key figures (returns 1W–5Y, RSI, MACD, averages, volatility, drawdown, beta), last month and intraday chart data, forecasts, news, model metrics and track record (`?force=1` triggers a refresh). Key figures are computed on the server from the full daily history; longer charts load `/api/history` on demand.
+- `GET /api/stamp.json` – only the time of the last update; the page polls this tiny file every minute and downloads the overview only when it changed
 - `GET /api/model` – full walk-forward metrics including per-stock and per-horizon results
 - `GET /api/live/<TICKER>.json` – every recalculated forecast of the last 48 hours (time, price, up-probability, 80 % range low/mid/high)
 - `GET /api/history/<TICKER>.json` – all daily closes of one asset (non-alphanumeric characters replaced by `_`)

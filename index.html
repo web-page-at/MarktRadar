@@ -60,6 +60,7 @@
     .subline{color:var(--muted);font-size:13.5px}
     .status{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line-2);background:var(--panel);border-radius:99px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--ink-2)}
     .status i{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px var(--green-bg)}
+    .mkt{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:var(--muted);margin-left:4px;white-space:nowrap}.mkt i{width:7px;height:7px;border-radius:50%;background:var(--gold)}.mkt.on{color:var(--green-ink)}.mkt.on i{background:var(--green)}
     .status.closed i{background:var(--gold);box-shadow:0 0 0 3px var(--gold-bg)}.status.warn i{background:var(--red);box-shadow:0 0 0 3px var(--red-bg)}
     .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
     .ptitle{font-weight:700;font-size:15px;margin:0;letter-spacing:-.2px}.pmeta{color:var(--muted);font-size:12px;margin-top:2px}
@@ -355,6 +356,8 @@
   const byTicker=t=>assets.find(a=>a.ticker===t);
   const logo=s=>`<span class="logo" style="background:${esc(s.color)}">${esc(s.mark)}</span>`;
   const sevenDays=s=>s.ticker==='BTC-USD'||s.ticker==='ETH-USD';
+  // "heute" only while trading or when the last trade was today; otherwise it is the last trading day's change.
+  const dayWord=s=>s.open||(s.marketTime&&new Date(s.marketTime*1000).toDateString()===new Date().toDateString())?'heute':'letzter Handelstag';
   function spark(s,w=72,h=26){const v=(s.chart?.['1M']||[]).map(p=>p[1]);if(v.length<2)return'';const lo=Math.min(...v),hi=Math.max(...v),up=v[v.length-1]>=v[0];return`<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="${up?css('--green'):css('--red')}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${v.map((n,j)=>`${(j*w/(v.length-1)).toFixed(1)},${(h-2-(n-lo)/(hi-lo||1)*(h-4)).toFixed(1)}`).join(' ')}"/></svg>`}
 
   function sparkFc(s,w=96,h=28){const v=(s.chart?.['1M']||[]).map(p=>p[1]),d=s.forecast?.days;if(v.length<2)return'';if(!d?.length)return spark(s);
@@ -362,30 +365,11 @@
     const band=`M${X(L0)},${Y(v[L0])} ${d.map((x,i)=>`L${X(L0+i+1)},${Y(x.high)}`).join(' ')} ${[...d].reverse().map((x,i)=>`L${X(L0+d.length-i)},${Y(x.low)}`).join(' ')}Z`;
     return`<svg class="spark" style="width:${w}px" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Letzter Monat und Prognose"><path d="${band}" fill="${css('--band-2')}"/><polyline fill="none" stroke="${css('--gold')}" stroke-width="1.2" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" points="${X(L0)},${Y(v[L0])} ${d.map((x,i)=>`${X(L0+i+1)},${Y(x.mid)}`).join(' ')}"/><polyline fill="none" stroke="${up?css('--green'):css('--red')}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${v.map((n,j)=>`${X(j)},${Y(n)}`).join(' ')}"/></svg>`}
 
-  // ---------- analytics (computed in the browser from the daily closes)
+  // ---------- analytics: key figures arrive ready-made from the server (s.an, from the full daily history)
   const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
   const std=a=>{const m=mean(a);return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/Math.max(1,a.length-1))};
   function emaSeries(a,n){const k=2/(n+1),out=[];let e=a[0];for(const v of a){e=v*k+e*(1-k);out.push(e)}return out}
   function rolling(a,n,f){return a.map((_,i)=>i+1<n?null:f(a.slice(i+1-n,i+1)))}
-  function analyze(s){
-    const pts=(s.chart?.['1J']||[]).filter(p=>p[1]>0);if(pts.length<30)return null;
-    const d=pts.map(p=>p[1]),P=s.price||d[d.length-1],n=d.length,bars=sevenDays(s)?[7,30,91]:[5,21,63];
-    const back=k=>n>k?(P/d[n-1-k]-1)*100:null;
-    const yr=new Date().getFullYear(),iy=pts.findIndex(p=>new Date(p[0]*1000).getFullYear()===yr);
-    const ytd=iy>0?(P/d[iy-1]-1)*100:iy===0?(P/d[0]-1)*100:null;
-    const mx=(s.chart?.MAX||[]).filter(p=>p[1]>0),now=Date.now()/1000,yrs=k=>{const p=[...mx].reverse().find(p=>p[0]<=now-k*365.25*86400);return p?(P/p[1]-1)*100:null};
-    const lr=d.slice(1).map((v,i)=>Math.log(v/d[i])),vd=std(lr.slice(-20)),ann=Math.sqrt(sevenDays(s)?365:252);
-    let peak=d[0],mdd=0;for(const v of d){peak=Math.max(peak,v);mdd=Math.min(mdd,v/peak-1)}
-    let g=0,l=0;const ch=d.slice(1).map((v,i)=>v-d[i]);ch.slice(0,14).forEach(c=>{g+=Math.max(c,0);l+=Math.max(-c,0)});g/=14;l/=14;ch.slice(14).forEach(c=>{g=(g*13+Math.max(c,0))/14;l=(l*13+Math.max(-c,0))/14});const rsi=l===0?100:100-100/(1+g/l);
-    const e12=emaSeries(d,12),e26=emaSeries(d,26),macd=e12.map((v,i)=>v-e26[i]),sig=emaSeries(macd,9),hist=macd[n-1]-sig[n-1];
-    const sma=k=>n>=k?mean(d.slice(-k)):null,s20=sma(20),s50=sma(50),s200=sma(200),sd20=std(d.slice(-20)),bbU=s20+2*sd20,bbL=s20-2*sd20;
-    const hi=Math.max(...d,P),lo=Math.min(...d,P);
-    let beta=null,corr=null;const ref=byTicker('^GSPC');
-    if(ref&&ref!==s){const m=new Map((ref.chart?.['1J']||[]).map(p=>[new Date(p[0]*1000).toISOString().slice(0,10),p[1]]));const a=[],b=[];let pa=null,pb=null;
-      for(const p of pts){const k=new Date(p[0]*1000).toISOString().slice(0,10),r=m.get(k);if(r==null)continue;if(pa!=null){a.push(Math.log(p[1]/pa));b.push(Math.log(r/pb))}pa=p[1];pb=r}
-      if(a.length>40){const ma=mean(a),mb=mean(b);let cv=0,va=0,vb=0;a.forEach((x,i)=>{cv+=(x-ma)*(b[i]-mb);va+=(x-ma)**2;vb+=(b[i]-mb)**2});beta=cv/vb;corr=cv/Math.sqrt(va*vb)}}
-    return{P,w1:back(bars[0]),m1:back(bars[1]),m3:back(bars[2]),ytd,y1:(P/d[0]-1)*100,y3:yrs(3),y5:yrs(5),volDay:vd*100,volA:vd*ann*100,mdd:mdd*100,rsi,macd:macd[n-1],macdSig:sig[n-1],hist,s20,s50,s200,bbU,bbL,pb:(P-bbL)/(bbU-bbL||1),hi,lo,pos52:(P-lo)/(hi-lo||1),beta,corr,dist200:s200?(P/s200-1)*100:null,dist50:s50?(P/s50-1)*100:null,todayX:vd>0?Math.abs(s.change)/(vd*100):null};
-  }
   function kursCheck(s,a){if(!a)return null;const items=[];let score=0;
     if(a.s200!=null){const up=a.dist200>=0;score+=up?1:-1;items.push({t:up?'pos':'neg',i:up?'↗':'↘',h:up?'Langfristig im Aufwärtstrend':'Langfristig im Abwärtstrend',x:`Kurs liegt ${pct(Math.abs(a.dist200),1).slice(1)} ${up?'über':'unter'} dem Durchschnitt der letzten 200 Tage.`})}
     if(a.m1!=null){const up=a.m1>=0;score+=Math.abs(a.m1)<1?0:up?1:-1;items.push({t:Math.abs(a.m1)<1?'neu':up?'pos':'neg',i:up?'+':'−',h:`Letzter Monat ${pct(a.m1)}`,x:a.dist50!=null?`Kurzfristig ${a.dist50>=0?'über':'unter'} dem 50-Tage-Schnitt.`:'Kurzfristige Entwicklung.'})}
@@ -415,7 +399,11 @@
   function tipLabel(t){const d=new Date(t*1000);return range==='1T'||range==='1W'?d.toLocaleString(L,{weekday:'short',hour:'2-digit',minute:'2-digit'})+' Uhr':d.toLocaleDateString(L,{weekday:'short',day:'numeric',month:'long',year:'numeric'})}
   const RANGE_WORD={'1T':'heute','1W':'in 1 Woche','1M':'in 1 Monat','1J':'in 1 Jahr','5J':'in 5 Jahren','MAX':'seit Beginn der Daten'};
   // Future trading days: weekends are skipped (crypto trades every day).
-  function futureDates(s,lastT,count){const out=[];let t=lastT*1000;for(let k=0;k<count;k++){do{t+=86400000}while(!sevenDays(s)&&[0,6].includes(new Date(t).getDay()));out.push(t/1000)}return out}
+  const HOL={us:'2026-12-25 2027-01-01 2027-01-18 2027-02-15 2027-03-26 2027-05-31 2027-06-18 2027-07-05 2027-09-06 2027-11-25 2027-12-24',
+    eu:'2026-12-24 2026-12-25 2026-12-31 2027-01-01 2027-03-26 2027-03-29 2027-12-24 2027-12-31',min:'2026-12-25 2027-01-01 2027-03-26 2027-12-24'};
+  const holidays=s=>HOL[s.cat==='us'||['^GSPC','^NDX'].includes(s.ticker)?'us':s.cat==='eu'||s.cat==='index'?'eu':'min'];
+  function futureDates(s,lastT,count){const out=[],hd=holidays(s);let t=lastT*1000;for(let k=0;k<count;k++){
+    do{t+=86400000}while(!sevenDays(s)&&([0,6].includes(new Date(t).getDay())||hd.includes(new Date(t).toISOString().slice(0,10))));out.push(t/1000)}return out}
   // Day-by-day forecast. Model v3 fits and tests a separate range for every day; older data falls back to square-root-of-time scaling.
   function futurePath(s,fc,lastT){const dates=futureDates(s,lastT,5);
     if(fc.days?.length)return fc.days.map((d,i)=>({t:dates[i],k:d.k,mid:d.mid,low:d.low,high:d.high,low50:d.low50,high50:d.high50}));
@@ -436,11 +424,11 @@
     if(!DAILY.includes(range)){let p=(s.chart?.[range]||[]).filter(p=>p&&p[1]!=null);if(range==='1T'&&p.length<2)p=(s.chart?.['1W']||[]);return{base:p,daily:false,sparse:false}}
     const h=hist[s.ticker];loadHistory(s.ticker);  // refreshes in the background when a newer data stand exists
     if(h&&h.pts.length>30){const b=h.pts.slice();b[b.length-1]=[b[b.length-1][0],s.price||b[b.length-1][1]];return{base:b,daily:true,sparse:false}}
-    const sparse=range==='MAX'||range==='5J';return{base:((sparse?s.chart?.MAX:s.chart?.['1J'])||[]).filter(p=>p&&p[1]!=null),daily:true,sparse}}
+    return{base:['PROG','1M'].includes(range)?(s.chart?.['1M']||[]).filter(p=>p&&p[1]!=null):[],daily:true,sparse:false,loading:true}}
   function renderChart(){
     const s=current();if(!s)return emptyChart('Daten werden geladen…');
-    const {base,daily,sparse}=chartBase(s);$('fcDays').innerHTML='';
-    if(base.length<2)return emptyChart('Für diesen Zeitraum gibt es noch keine Daten.');
+    const {base,daily,sparse,loading}=chartBase(s);$('fcDays').innerHTML='';
+    if(base.length<2)return emptyChart(loading?'Lade Kursverlauf…':'Für diesen Zeitraum gibt es noch keine Daten.');
     const win=daily?Math.max(8,Math.min(base.length,view.win??defaultWin(range,sparse))):base.length;
     view.off=Math.max(0,Math.min(view.off,base.length-win));const off=daily?view.off:0;
     const startI=base.length-off-win,pts=base.slice(startI,startI+win);
@@ -477,6 +465,7 @@
     const ch=(vals[last]/vals[0]-1)*100,longDate=t=>new Date(t*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'numeric'});
     if(off>0)$('period').innerHTML=`${longDate(pts[0][0])} – ${longDate(pts[last][0])}: <b class="${cls(ch)}">${pct(ch)}</b>`;
     else if(range==='PROG'){const ti=tendInfo(fc);$('period').innerHTML=`Tendenz: <b class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word} (${ti.pct} %)</b> · Mitte ≈ ${val(fc.mid,s)}`}
+    else if(range==='1T')$('period').innerHTML=`<b class="${cls(s.change)}">${pct(s.change)}</b> ${dayWord(s)}`;
     else $('period').innerHTML=`<b class="${cls(ch)}">${pct(ch)}</b> ${view.win!=null&&daily?`in ${Math.round(span)} Tagen`:RANGE_WORD[range]}`;
     $('legend').innerHTML=fc?'<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10) <i class="key d"></i>Mitte':off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
     const pan=$('pan');pan.hidden=!daily;
@@ -560,7 +549,7 @@
     $('xTech').innerHTML=kvRows([['RSI (14)',num(a.rsi,1),a.rsi>=70||a.rsi<=30?'down':''],['MACD / Signal',`${num(a.macd,decimals(a.P)>2?4:2)} / ${num(a.macdSig,decimals(a.P)>2?4:2)}`,a.hist>=0?'up':'down'],['Ø 20 Tage',val(a.s20,s)],['Ø 50 Tage',`${val(a.s50,s)} (${pct(a.dist50)})`,cls(a.dist50)],['Ø 200 Tage',a.s200?`${val(a.s200,s)} (${pct(a.dist200)})`:'—',cls(a.dist200)],['Bollinger %B',num(a.pb*100,0)+' %'],['Lage in 12-M.-Spanne',num(a.pos52*100,0)+' %']]);
     const st=data?.model?.metrics;
     $('xModel').innerHTML=f?kvRows([['Tendenz 5 T.',`${tendInfo(f).arrow} ${tendInfo(f).word}`,tendInfo(f).up?'up':'down'],['P(höher in 5 T.)',`${num(f.p_up*100,1)} %`],['Basisrate (historisch)',`${num(f.base_rate*100,1)} %`],['Verschiebung durch VIX-Regime',`${f.tend_shift>=0?'+':'−'}${num(Math.abs(f.tend_shift||0)*100,2)} Pkt.`],['VIX aktuell',f.vix!=null?num(f.vix,2):'—'],['Tendenz-Trefferquote (Test, dieser Wert)',f.tend_hit!=null?`${num(f.tend_hit*100,1)} %`:'—'],['Rohes 22-Merkmale-Modell (nicht genutzt)',`${num(f.raw_model_p_up*100,1)} %`],['Erw. Schwankung 5 T.',`± ${num(f.vol_5d_pct,2)} %`],['Volatilität p. a. (Modell)',`${num(f.vol_annual_pct,1)} %`],['Backtest-Trefferquote 80-%-Bereich',f.range_coverage!=null?`${num(f.range_coverage*100,1)} %`:'—'],['Backtest-Trefferquote 50-%-Bereich',f.range_coverage50!=null?`${num(f.range_coverage50*100,1)} %`:'—'],['1 Monat (80 %)',f.month?`${val(f.month.low,s)} – ${val(f.month.high,s)}`:'—'],['Backtest-Stichprobe',f.backtest_samples?.toLocaleString(L)||'—']]):'<tr><td>Prognose wird berechnet…</td></tr>';
-    if(f){const fut=futurePath(s,f,(s.chart?.['1J']||[[Date.now()/1000]]).slice(-1)[0][0]);$('xDays').innerHTML=`<tr><th>Tag</th><th>Mitte</th><th>Wahrscheinlich (50 %)</th><th>Möglich (80 %)</th><th>Spanne</th></tr>`+fut.map(d=>`<tr><td>${dayName(d.t)}</td><td>${val(d.mid,s)}</td><td>${val(d.low50,s)} – ${val(d.high50,s)}</td><td>${val(d.low,s)} – ${val(d.high,s)}</td><td>${pct((d.low/s.price-1)*100)} / ${pct((d.high/s.price-1)*100)}</td></tr>`).join('')}
+    if(f){const fut=futurePath(s,f,(s.chart?.['1M']||[[Date.now()/1000]]).slice(-1)[0][0]);$('xDays').innerHTML=`<tr><th>Tag</th><th>Mitte</th><th>Wahrscheinlich (50 %)</th><th>Möglich (80 %)</th><th>Spanne</th></tr>`+fut.map(d=>`<tr><td>${dayName(d.t)}</td><td>${val(d.mid,s)}</td><td>${val(d.low50,s)} – ${val(d.high50,s)}</td><td>${val(d.low,s)} – ${val(d.high,s)}</td><td>${pct((d.low/s.price-1)*100)} / ${pct((d.high/s.price-1)*100)}</td></tr>`).join('')}
     else $('xDays').innerHTML=''}
   function relTime(iso){if(!iso)return'';const m=(Date.now()-new Date(iso))/60000;if(isNaN(m))return'';if(m<60)return`vor ${Math.max(1,Math.round(m))} Min.`;if(m<1440)return`vor ${Math.round(m/60)} Std.`;const d=Math.round(m/1440);return`vor ${d} ${d===1?'Tag':'Tagen'}`}
   const safeUrl=v=>{try{const u=new URL(v);return u.protocol==='https:'?u.href:'#'}catch{return'#'}};
@@ -620,19 +609,19 @@
   // ---------- selection, mode, status
   function pick(t,scroll){if(t!==selected)resetView();selected=t;store.set('mr_sel',t);renderSelected();renderStrip();renderRows();if(scroll)$('chartPanel').scrollIntoView({behavior:'smooth',block:'start'})}
   function renderSelected(){const s=current();if(!s)return;const lg=$('heroLogo');lg.textContent=s.mark;lg.style.background=s.color;$('heroName').textContent=s.name;
-    $('heroSub').textContent=[mode==='expert'?s.ticker:null,s.exchange,s.unit,s.cat==='commodity'?'Terminkontrakt':''].filter(Boolean).join(' · ');
-    $('heroPrice').textContent=val(s.price,s);$('heroChange').innerHTML=`<span class="${cls(s.change)}">${pct(s.change,2)}</span> <span class="muted" style="font-weight:500">heute</span>`;
+    $('heroSub').innerHTML=esc([mode==='expert'?s.ticker:null,s.exchange,s.unit,s.cat==='commodity'?'Terminkontrakt':''].filter(Boolean).join(' · '))+(s.open!=null?` <span class="mkt ${s.open?'on':''}"><i></i>${s.open?'Handel läuft':'Börse geschlossen'}</span>`:'');
+    $('heroPrice').textContent=val(s.price,s);$('heroChange').innerHTML=`<span class="${cls(s.change)}">${pct(s.change,2)}</span> <span class="muted" style="font-weight:500">${dayWord(s)}</span>`;
     renderChart();renderOutlook();renderLive();renderCheck();renderExpert();renderNews()}
   function setMode(m){mode=m;store.set('mr_mode',m);document.body.classList.toggle('expert',m==='expert');document.querySelectorAll('.mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));if(assets.length){renderSelected();renderRows()}}
   document.querySelectorAll('.mode button').forEach(b=>b.onclick=()=>{setMode(b.dataset.mode);showToast(b.dataset.mode==='expert'?'Experten-Modus: mehr Kennzahlen, Indikatoren und CSV-Export.':'Einfache Ansicht.')});
   const toast=$('toast');function showToast(m){toast.textContent=m;toast.classList.add('show');clearTimeout(showToast.t);showToast.t=setTimeout(()=>toast.classList.remove('show'),2800)}
-  function renderStatus(){const mk=data.market||{},age=(Date.now()-new Date(data.updated_at))/1000,stale=mk.open&&age>Math.max(1800,(data.refresh_seconds||300)*3);
-    const st=$('status');st.className='status '+(stale?'warn':mk.open?'':'closed');
+  function renderStatus(){const open=assets.filter(s=>s.open),exch=open.filter(s=>s.cat!=='crypto').length,age=(Date.now()-new Date(data.updated_at))/1000,stale=exch>0&&age>Math.max(1800,(data.refresh_seconds||300)*3);
+    const st=$('status');st.className='status '+(stale?'warn':exch?'':'closed');
     const t=new Date(data.updated_at).toLocaleTimeString(L,{hour:'2-digit',minute:'2-digit'});
-    st.innerHTML=`<i></i>${mk.open?'Börse New York offen':'Börse New York geschlossen'} · Prognose neu berechnet ${t} Uhr`;
+    st.innerHTML=`<i></i>${exch?`Handel läuft bei ${open.length} von ${assets.length} Werten`:'Börsen geschlossen'} · Prognose neu berechnet ${t} Uhr`;
     $('updated').textContent=data.static?`Neue Daten automatisch etwa alle ${Math.round((data.refresh_seconds||300)/60)} Min.`:'Laufend aktualisiert';
     $('dateLine').textContent=new Date().toLocaleDateString(L,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-    const ups=assets.filter(s=>s.change>0).length;$('subline').textContent=`${ups} von ${assets.length} Werten im Plus${mk.open?'':' (letzter Handelstag)'}.${stale?` Achtung: Daten sind ${Math.round(age/60)} Min. alt.`:''}`}
+    const ups=assets.filter(s=>s.change>0).length;$('subline').textContent=`${ups} von ${assets.length} Werten im Plus${exch?'':' (letzter Handelstag)'}.${stale?` Achtung: Daten sind ${Math.round(age/60)} Min. alt.`:''}`}
 
   // ---------- notifications (while the page is open)
   async function notifications(){if(!('Notification'in window)){showToast('Dieser Browser kann keine Hinweise anzeigen.');return}if(!window.isSecureContext){showToast('Hinweise brauchen HTTPS.');return}if(Notification.permission==='granted'){showToast('Hinweise sind an, solange die Seite offen ist.');return}const p=await Notification.requestPermission();showToast(p==='granted'?'Hinweise an: bei Bewegungen ab ±3 % deiner Favoriten.':'Hinweise wurden nicht erlaubt.')}
@@ -645,11 +634,13 @@
   // ---------- loading
   let timer=null,lastUpdate=null;const again=ms=>{clearTimeout(timer);timer=setTimeout(load,ms)};
   async function load(force=false){
-    try{const r=await fetch(`api/overview?t=${Date.now()}${force?'&force=1':''}`,{cache:'no-store'});const d=await r.json().catch(()=>({}));
+    try{if(data&&!force){const q=await fetch(`api/stamp.json?t=${Date.now()}`,{cache:'no-store'}).catch(()=>null);
+        const st=q&&q.ok?await q.json().catch(()=>null):null;if(st&&st.updated_at===lastUpdate&&!st.status?.refreshing){renderStatus();again(POLL_MS);return}}
+      const r=await fetch(`api/overview?t=${Date.now()}${force?'&force=1':''}`,{cache:'no-store'});const d=await r.json().catch(()=>({}));
       if(d.mode==='loading'){const st=(d.status?.message||'').match(/(\d+)\/(\d+)/);$('subline').textContent=st?`Prognose wird berechnet: Schritt ${st[1]} von ${st[2]}…`:'Erster Start: lade 10 Jahre Kursdaten und berechne die Prognose (ca. 1–2 Minuten).';again(3000);return}
       if(d.mode!=='live')throw Error('unavailable');
       const changed=d.updated_at!==lastUpdate;data=d;
-      if(changed){assets=d.stocks;assets.forEach(s=>{try{s.an=analyze(s)}catch{s.an=null}});if(!byTicker(selected))selected=assets[0]?.ticker;
+      if(changed){assets=d.stocks;if(!byTicker(selected))selected=assets[0]?.ticker;
         renderStrip();renderMovers();renderCats();renderRows();renderSelected();renderQuality();lastUpdate=d.updated_at;maybeNotify()}
       renderStatus();again(force||d.status?.refreshing||!d.model?.ready?4000:POLL_MS)}
     catch(e){const st=$('status');st.className='status warn';st.innerHTML='<i></i>Keine Verbindung';if(!assets.length){$('subline').textContent='Die Daten konnten nicht geladen werden. Bitte später nochmal versuchen.';emptyChart('Keine Verbindung zu den Daten.')}again(30000)}
@@ -659,7 +650,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=9',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=10',{updateViaCache:'none'}).catch(()=>{});
   </script>
 </body>
 </html>

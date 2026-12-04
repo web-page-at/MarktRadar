@@ -15,6 +15,7 @@ import time
 import traceback
 import webbrowser
 import xml.etree.ElementTree as ET
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -365,8 +366,14 @@ def day_str(day: int) -> str:
     return (datetime(1970, 1, 1) + timedelta(days=day)).strftime("%Y-%m-%d")
 
 
-def record_forecasts(stocks: list[dict], universe: dict, session_open: bool) -> None:
-    """Store today's forecast per stock and score older ones whose horizon has passed."""
+def record_forecasts(stocks: list[dict], universe: dict, open_by_ticker: dict[str, bool]) -> None:
+    """Store today's forecast per stock and score older ones whose horizon has passed.
+
+    A forecast made on day D is scored against the close `horizon` trading days later.
+    Each asset uses its own trading session: a bar that is still trading (crypto every day,
+    Europe in the morning, futures overnight) is never used for scoring. A forecast dated on a
+    day that later disappeared from the data (holiday or weekend bar) counts from the next bar.
+    """
     with db() as con:
         for s in stocks:
             fc, series = s.get("forecast"), universe.get(s["ticker"])
@@ -378,24 +385,34 @@ def record_forecasts(stocks: list[dict], universe: dict, session_open: bool) -> 
                            high=excluded.high,created=excluded.created,version=excluded.version,news_tone=excluded.news_tone
                            WHERE forecasts.evaluated IS NULL""",
                         (s["ticker"], asof, s["price"], fc["p_up"], fc["low"], fc["high"], fc["horizon"], model.MODEL_VERSION, now_iso(), s.get("newsTone")))
-        pending = con.execute("SELECT * FROM forecasts WHERE evaluated IS NULL").fetchall()
-        for row in pending:
-            series = universe.get(row["ticker"])
+        # Every run checks all saved forecasts against the final closes, so a score is corrected
+        # when Yahoo revises a close, and a forecast scored too early is opened again.
+        days_by: dict[str, list[str]] = {}
+        for row in con.execute("SELECT * FROM forecasts").fetchall():
+            t = row["ticker"]
+            series = universe.get(t)
             if not series:
                 continue
-            days = [day_str(d) for d in series["day"]]
-            if row["asof"] not in days:
-                continue
-            target = days.index(row["asof"]) + row["horizon"]
-            complete = len(days) - (1 if session_open else 0)
-            if target >= complete:
+            days = days_by.setdefault(t, [day_str(d) for d in series["day"]])
+            target = bisect_right(days, row["asof"]) - 1 + row["horizon"]
+            complete = len(days) - (1 if open_by_ticker.get(t, True) else 0)
+            key = (t, row["asof"])
+            if row["evaluated"] and target < complete - 10:
+                continue  # settled; a later split would otherwise distort old scores
+            if target >= complete or target < 1:
+                if row["evaluated"] and target >= complete:
+                    con.execute("UPDATE forecasts SET target_day=NULL, actual=NULL, up=NULL, in_range=NULL, evaluated=NULL WHERE ticker=? AND asof=?", key)
                 continue
             actual = series["rc"][target]
-            if not (0.5 < actual / row["price"] < 2):  # split or bad data: skip scoring
-                con.execute("UPDATE forecasts SET evaluated=?, target_day=? WHERE ticker=? AND asof=?", (now_iso(), days[target], row["ticker"], row["asof"]))
+            if not (0.5 < actual / row["price"] < 2):  # split or bad data: never scored
+                if not row["evaluated"]:
+                    con.execute("UPDATE forecasts SET evaluated=?, target_day=? WHERE ticker=? AND asof=?", (now_iso(), days[target], *key))
+                continue
+            if row["evaluated"] and row["target_day"] == days[target] and row["actual"] is not None and abs(row["actual"] - actual) <= 1e-9 * actual:
                 continue
             con.execute("UPDATE forecasts SET target_day=?, actual=?, up=?, in_range=?, evaluated=? WHERE ticker=? AND asof=?",
-                        (days[target], actual, int(actual > row["price"]), int(row["low"] <= actual <= row["high"]), now_iso(), row["ticker"], row["asof"]))
+                        (days[target], actual, int(actual > row["price"]), int(row["low"] <= actual <= row["high"]),
+                         row["evaluated"] or now_iso(), *key))
 
 
 def track_record() -> dict:
@@ -419,29 +436,115 @@ def track_record() -> dict:
     # Forward test of the news mood: did assets with positive headlines rise more often than those with negative ones?
     keys = rows[0].keys() if rows else []
     toned = [r for r in rows if "news_tone" in keys and r["news_tone"] is not None]
-    pos = [r["up"] for r in toned if r["news_tone"] >= 0.2]
-    neg = [r["up"] for r in toned if r["news_tone"] <= -0.2]
-    news = {"n_pos": len(pos), "n_neg": len(neg),
+    # The tone is the average of up to 8 headline scores, so it rarely gets far from 0: split by sign.
+    pos = [r["up"] for r in toned if r["news_tone"] >= 0.05]
+    neg = [r["up"] for r in toned if r["news_tone"] <= -0.05]
+    news = {"n_pos": len(pos), "n_neg": len(neg), "n_neutral": len(toned) - len(pos) - len(neg),
             "up_after_pos": round(sum(pos) / len(pos), 3) if pos else None,
             "up_after_neg": round(sum(neg) / len(neg), 3) if neg else None}
     return {"overall": summarise(rows), "pending": open_count, "news": news,
-            "by_ticker": {t: {**summarise(v), "recent": [{"asof": r["asof"], "target": r["target_day"], "price": r["price"], "actual": r["actual"],
-                                                          "low": r["low"], "high": r["high"], "in_range": bool(r["in_range"]), "p_up": r["p_up"]} for r in v[:5]]}
-                          for t, v in by.items()}}
+            "by_ticker": {t: summarise(v) for t, v in by.items()}}
 
 
 def chart_series(daily: dict, intraday: dict | None) -> dict:
+    """Small chart data for the overview: last month (sparklines) and intraday (1T/1W).
+    Longer daily views load the full history per asset on demand (/api/history)."""
     pts = lambda s, idx: [[s["t"][i], float(f"{s['c'][i]:.5g}")] for i in idx]
     n = len(daily["c"])
-    out = {"1M": pts(daily, range(max(0, n - 22), n)), "1J": pts(daily, range(max(0, n - 252), n))}
-    out["MAX"] = pts(daily, sorted(set(range(0, n, 10)) | {n - 1}))
+    out = {"1M": pts(daily, range(max(0, n - 22), n))}
     if intraday and intraday["c"]:
-        last_day = intraday["day"][-1]
+        m, last_day = len(intraday["c"]), intraday["day"][-1]
         out["1T"] = pts(intraday, [i for i, d in enumerate(intraday["day"]) if d == last_day])
-        out["1W"] = pts(intraday, sorted(set(range(0, len(intraday["c"]), 2)) | {len(intraday["c"]) - 1}))
+        step = max(1, math.ceil(m / 130))  # 24-hour markets have 4x more bars: keep ~130 points
+        out["1W"] = pts(intraday, sorted(set(range(0, m, step)) | {m - 1}))
     else:
         out["1T"], out["1W"] = [], pts(daily, range(max(0, n - 5), n))
     return out
+
+
+def _ema(a: list[float], n: int) -> list[float]:
+    k, e, out = 2 / (n + 1), a[0], []
+    for v in a:
+        e = v * k + e * (1 - k)
+        out.append(e)
+    return out
+
+
+def _sd(a: list[float]) -> float:
+    m = sum(a) / len(a)
+    return math.sqrt(sum((x - m) ** 2 for x in a) / max(1, len(a) - 1))
+
+
+def analytics(daily: dict, price: float, change: float, ref: dict | None, seven: bool) -> dict | None:
+    """Key figures from the full daily history (adjusted closes) and the live price.
+
+    Returns over calendar periods (1 week … 5 years) use the last close on or before the
+    start date, so they are exact for every asset (crypto trades 7 days, stocks 5).
+    Indicators (RSI, MACD, averages, Bollinger) use the last 12 months of daily closes.
+    """
+    t, c = daily["t"], daily["c"]
+    if len(c) < 30:
+        return None
+    P, now = price or c[-1], t[-1]
+
+    def back(days: float):
+        i = bisect_right(t, now - days * 86400) - 1
+        return (P / c[i] - 1) * 100 if i >= 0 and c[i] > 0 and now - t[0] >= days * 86400 * 0.98 else None
+
+    year_start = datetime(datetime.fromtimestamp(now, timezone.utc).year, 1, 1, tzinfo=timezone.utc).timestamp()
+    iy = bisect_right(t, year_start - 1) - 1
+    i0 = bisect_right(t, now - 365.25 * 86400)
+    pairs = [(day, v) for day, v in zip(daily["day"][i0:], c[i0:]) if v > 0]
+    d = [v for _, v in pairs]
+    if len(d) < 30:
+        return None
+    n = len(d)
+    lr = [math.log(d[i] / d[i - 1]) for i in range(1, n)]
+    vd = _sd(lr[-20:])
+    ann = math.sqrt(365 if seven else 252)
+    peak, mdd = d[0], 0.0
+    for v in d:
+        peak = max(peak, v)
+        mdd = min(mdd, v / peak - 1)
+    ch = [d[i] - d[i - 1] for i in range(1, n)]
+    g = sum(max(x, 0) for x in ch[:14]) / 14
+    l = sum(max(-x, 0) for x in ch[:14]) / 14
+    for x in ch[14:]:
+        g, l = (g * 13 + max(x, 0)) / 14, (l * 13 + max(-x, 0)) / 14
+    rsi = 100.0 if l == 0 else 100 - 100 / (1 + g / l)
+    e12, e26 = _ema(d, 12), _ema(d, 26)
+    macd = [a - b for a, b in zip(e12, e26)]
+    sig = _ema(macd, 9)
+    sma = lambda k: sum(d[-k:]) / k if n >= k else None
+    s20, s50, s200, sd20 = sma(20), sma(50), sma(200), _sd(d[-20:])
+    bbU, bbL = s20 + 2 * sd20, s20 - 2 * sd20
+    hi, lo = max(max(d), P), min(min(d), P)
+    beta = corr = None
+    if ref:
+        rm = dict(zip(ref["day"], ref["c"]))
+        a, b, prev = [], [], None
+        for day, v in pairs:
+            r = rm.get(day)
+            if r is None or r <= 0:
+                continue
+            if prev:
+                a.append(math.log(v / prev[0]))
+                b.append(math.log(r / prev[1]))
+            prev = (v, r)
+        if len(a) > 40:
+            ma, mb = sum(a) / len(a), sum(b) / len(b)
+            cv = sum((x - ma) * (y - mb) for x, y in zip(a, b))
+            va, vb = sum((x - ma) ** 2 for x in a), sum((y - mb) ** 2 for y in b)
+            if va > 0 and vb > 0:
+                beta, corr = cv / vb, cv / math.sqrt(va * vb)
+    out = {"w1": back(7), "m1": back(30.44), "m3": back(91.3), "ytd": (P / c[iy] - 1) * 100 if iy >= 0 else None,
+           "y1": back(365.25), "y3": back(3 * 365.25), "y5": back(5 * 365.25),
+           "volDay": vd * 100, "volA": vd * ann * 100, "mdd": mdd * 100, "rsi": rsi, "macd": macd[-1], "macdSig": sig[-1],
+           "hist": macd[-1] - sig[-1], "s20": s20, "s50": s50, "s200": s200, "bbU": bbU, "bbL": bbL,
+           "pb": (P - bbL) / ((bbU - bbL) or 1), "hi": hi, "lo": lo, "pos52": (P - lo) / ((hi - lo) or 1),
+           "beta": beta, "corr": corr, "dist200": (P / s200 - 1) * 100 if s200 else None,
+           "dist50": (P / s50 - 1) * 100 if s50 else None, "todayX": abs(change) / (vd * 100) if vd > 0 else None}
+    return {k: (float(f"{v:.6g}") if isinstance(v, float) else v) for k, v in out.items()}
 
 
 def safe_name(ticker: str) -> str:
@@ -457,7 +560,7 @@ def history_payload(ticker: str) -> dict | None:
 
 
 def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, news: list[dict], state: dict | None,
-                spy: dict, vix: dict, vix3m: dict | None = None) -> dict:
+                spy: dict, vix: dict, vix3m: dict | None = None, ref: dict | None = None) -> dict:
     meta_info = SYMBOLS[ticker]
     iseries, imeta = intraday if intraday else (None, {})
     price = float(imeta.get("regularMarketPrice") or daily["rc"][-1])
@@ -468,11 +571,14 @@ def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, ne
     fc = model.forecast(state, ticker, daily, spy, vix, price, vix3m, meta_info["cat"]) if state else None
     rated = [n["score"] for n in news[:8]]
     year = daily["rc"][-252:]
+    session = market_session(imeta) if imeta else {"open": False, "start": None, "end": None}
+    an = analytics(daily, price, change, ref if ref is not daily else None, meta_info["cat"] == "crypto" and ticker != "EURUSD=X")
     return {
         "ticker": ticker, **meta_info, "price": round(price, 5 if price < 20 else 2), "prevClose": round(float(prev), 5 if price < 20 else 2), "change": round(change, 3), "dayHigh": imeta.get("regularMarketDayHigh"), "dayLow": imeta.get("regularMarketDayLow"),
         "yearHigh": float(f"{max(year):.6g}"), "yearLow": float(f"{min(year):.6g}"), "marketTime": imeta.get("regularMarketTime"),
+        "open": session["open"], "sessionStart": session["start"], "sessionEnd": session["end"],
         "forecast": fc, "news": news[:5], "newsTone": round(sum(rated) / len(rated), 2) if rated else None,
-        "chart": chart_series(daily, iseries),
+        "an": an, "chart": chart_series(daily, iseries),
     }
 
 
@@ -516,12 +622,13 @@ def refresh() -> None:
             if t not in stocks_data:
                 continue
             try:
-                stocks.append(build_stock(t, stocks_data[t], intraday.get(t), news.get(t, []), state, spy, vix, vix3m))
+                stocks.append(build_stock(t, stocks_data[t], intraday.get(t), news.get(t, []), state, spy, vix, vix3m,
+                                          stocks_data.get("^GSPC")))
             except Exception as exc:
                 print(f"{t}: build failed: {exc}")
         if state:
             attach_live(stocks)
-            record_forecasts(stocks, stocks_data, session["open"])
+            record_forecasts(stocks, stocks_data, {x["ticker"]: x["open"] for x in stocks})
         metrics = state["metrics"] if state else None
         _snapshot = {
             "mode": "live", "provider": "Yahoo Finance", "updated_at": now_iso(), "market": session,
@@ -534,6 +641,7 @@ def refresh() -> None:
             "disclaimer": "Quotes may be delayed. Experimental model; not investment advice.",
         }
         kv_set("snapshot", _snapshot)
+        kv_set("live", _live)  # local server: the 48-hour forecast history survives a restart
 
     state = _model_state if _model_state and spy and vix else None
     if spy and vix:
@@ -602,6 +710,9 @@ class Handler(SimpleHTTPRequestHandler):
                 age = (datetime.now(timezone.utc) - datetime.fromisoformat(_snapshot["updated_at"])).total_seconds()
                 return self.send_json({**_snapshot, "status": status, "age_seconds": round(age), "stale": age > REFRESH_SECONDS * 3})
             return self.send_json({"mode": "loading" if _status["phase"] != "error" else "unavailable", "status": status}, 503)
+        if url.path in ("/api/stamp", "/api/stamp.json"):
+            status = {k: _status[k] for k in ("phase", "refreshing")}
+            return self.send_json({"updated_at": (_snapshot or {}).get("updated_at"), "status": status})
         if url.path == "/api/model":
             st = _model_state or kv_get("model")
             if not st:
@@ -629,6 +740,7 @@ def main() -> None:
     init_db()
     _snapshot = kv_get("snapshot")  # last saved data: the page is usable instantly after a restart
     _model_state = kv_get("model")
+    _live.update(kv_get("live") or {})
     if _model_state and _model_state.get("version") != model.MODEL_VERSION:
         _model_state = None
     if _snapshot and (_snapshot.get("model") or {}).get("version") != model.MODEL_VERSION:
@@ -690,7 +802,9 @@ def build_static(out_dir: Path, state_dir: Path) -> None:
         shutil.copy2(ROOT / name, out_dir / name)
     snap = {**_snapshot, "static": True, "refresh_seconds": STATIC_REFRESH_SECONDS,
             "status": {"phase": "ready", "message": "Up to date", "error": None, "refreshing": False, "last_attempt": now_iso()}}
-    (out_dir / "api" / "overview").write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
+    (out_dir / "api" / "overview").write_text(json.dumps(snap, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    # The page polls this tiny file and downloads the overview only when something changed.
+    (out_dir / "api" / "stamp.json").write_text(json.dumps({"updated_at": snap["updated_at"]}), encoding="utf-8")
     st = _model_state or {}
     (out_dir / "api" / "model").write_text(json.dumps({k: st[k] for k in ("version", "trained_at", "trained_on", "metrics", "alpha", "edge", "train_seconds") if k in st}), encoding="utf-8")
     (out_dir / "api" / "history").mkdir(exist_ok=True)
