@@ -86,6 +86,7 @@ SYMBOLS = {
     # Crypto & currencies
     "BTC-USD": _sym("Bitcoin", "Krypto", "#f7931a", "₿", "crypto"),
     "ETH-USD": _sym("Ethereum", "Krypto", "#627eea", "Ξ", "crypto"),
+    "SOL-USD": _sym("Solana", "Krypto", "#9945ff", "◎", "crypto"),
     "EURUSD=X": _sym("Euro in Dollar", "Devisen", "#1f4e9c", "€$", "crypto", "USD", "pro Euro"),
 }
 MARKET = ["SPY", "^VIX", "^VIX3M"]
@@ -482,6 +483,82 @@ def _sd(a: list[float]) -> float:
     return math.sqrt(sum((x - m) ** 2 for x in a) / max(1, len(a) - 1))
 
 
+def price_levels(daily: dict, price: float, k: int = 5, look: int = 252, per_side: int = 3) -> list[dict]:
+    """Support and resistance levels from the last 12 months of daily highs and lows.
+
+    A pivot is a daily high (low) that is the highest (lowest) of the k bars before and after it.
+    Pivots that lie close together (within about half a day's typical move) form one level; the
+    number of pivots in it is its strength ("touches"). A former resistance that was broken counts
+    as support and vice versa, so highs and lows are clustered together. The 52-week high and low
+    are always levels. Prices are unadjusted, like the price on the page.
+    """
+    c, rc, t = daily["c"], daily["rc"], daily["t"]
+    n = len(c)
+    if n < 60 or not price:
+        return []
+    f = [rc[i] / c[i] if c[i] else 1.0 for i in range(n)]
+    hi = [daily["h"][i] * f[i] for i in range(n)]
+    lo = [daily["l"][i] * f[i] for i in range(n)]
+    start = max(k, n - look)
+    pts = []
+    for j in range(start, n - k):
+        if hi[j] == max(hi[j - k:j + k + 1]):
+            pts.append((hi[j], j, None))
+        if lo[j] == min(lo[j - k:j + k + 1]):
+            pts.append((lo[j], j, None))
+    yh = max(range(n - look if n > look else 0, n), key=lambda i: hi[i])
+    yl = min(range(n - look if n > look else 0, n), key=lambda i: lo[i])
+    pts += [(hi[yh], yh, "52w-high"), (lo[yl], yl, "52w-low")]
+    # the last days are not confirmed pivots yet: their high and low are the short-term levels
+    rh = max(range(n - 10, n), key=lambda i: hi[i])
+    rl = min(range(n - 10, n), key=lambda i: lo[i])
+    pts += [(hi[rh], rh, "10d-high"), (lo[rl], rl, "10d-low")]
+    lr = [math.log(rc[i] / rc[i - 1]) for i in range(max(1, n - 60), n) if rc[i] > 0 and rc[i - 1] > 0]
+    tol = min(0.03, max(0.006, 0.6 * _sd(lr))) if len(lr) > 5 else 0.01
+    pts.sort(key=lambda p: p[0])
+    clusters: list[list] = []
+    for p in pts:
+        if clusters and p[0] / clusters[-1][0][0] - 1 <= tol:
+            clusters[-1].append(p)
+        else:
+            clusters.append([p])
+    levels = []
+    for cl in clusters:
+        tags = {p[2] for p in cl if p[2]}
+        tag = next((x for x in ("52w-high", "52w-low", "10d-high", "10d-low") if x in tags), None)
+        level = hi[yh] if tag == "52w-high" else lo[yl] if tag == "52w-low" else sum(p[0] for p in cl) / len(cl)
+        touches = len({p[1] for p in cl})
+        side = "R" if level > price else "S"
+        levels.append({"p": float(f"{level:.6g}"), "side": side, "touches": touches, "tag": tag,
+                       "last": t[max(p[1] for p in cl)], "dist_pct": round((level / price - 1) * 100, 2)})
+    above = sorted([l for l in levels if l["side"] == "R"], key=lambda l: l["p"])
+    below = sorted([l for l in levels if l["side"] == "S"], key=lambda l: -l["p"])
+    keep = lambda side: [l for i, l in enumerate(side) if i == 0 or l["touches"] >= 2 or l["tag"]][:per_side]
+    return keep(above) + keep(below)
+
+
+def level_chance(fc: dict | None, level: float, above: bool) -> float | None:
+    """Chance that the price closes beyond `level` in 5 trading days, read from the forecast's
+    calibrated quantiles (10/25/50/75/90 %); normal tails beyond the 80 % range."""
+    if not fc or not level:
+        return None
+    qs = [(math.log(fc["low"]), 0.10), (math.log(fc["low50"]), 0.25), (math.log(fc["mid"]), 0.50),
+          (math.log(fc["high50"]), 0.75), (math.log(fc["high"]), 0.90)]
+    x = math.log(level)
+    s = (qs[4][0] - qs[0][0]) / 2.5631 or 1e-9
+    phi = lambda v: 0.5 * (1 + math.erf(v / math.sqrt(2)))
+    if x <= qs[0][0]:
+        cdf = 0.10 * phi((x - qs[2][0]) / s) / phi((qs[0][0] - qs[2][0]) / s)
+    elif x >= qs[4][0]:
+        cdf = 1 - 0.10 * (1 - phi((x - qs[2][0]) / s)) / (1 - phi((qs[4][0] - qs[2][0]) / s))
+    else:
+        for (x0, p0), (x1, p1) in zip(qs, qs[1:]):
+            if x0 <= x <= x1:
+                cdf = p0 + (p1 - p0) * ((x - x0) / (x1 - x0) if x1 > x0 else 0)
+                break
+    return round(1 - cdf if above else cdf, 3)
+
+
 def analytics(daily: dict, price: float, change: float, ref: dict | None, seven: bool) -> dict | None:
     """Key figures from the full daily history (adjusted closes) and the live price.
 
@@ -544,7 +621,15 @@ def analytics(daily: dict, price: float, change: float, ref: dict | None, seven:
             va, vb = sum((x - ma) ** 2 for x in a), sum((y - mb) ** 2 for y in b)
             if va > 0 and vb > 0:
                 beta, corr = cv / vb, cv / math.sqrt(va * vb)
-    out = {"w1": back(7), "m1": back(30.44), "m3": back(91.3), "ytd": (P / c[iy] - 1) * 100 if iy >= 0 else None,
+    # Average true range (Wilder, 14 days) on unadjusted prices, like the price shown
+    rc, hh, ll = daily["rc"], daily["h"], daily["l"]
+    fac = [rc[i] / c[i] if c[i] else 1.0 for i in range(len(c))]
+    trs = [max(hh[i] * fac[i] - ll[i] * fac[i], abs(hh[i] * fac[i] - rc[i - 1]), abs(ll[i] * fac[i] - rc[i - 1]))
+           for i in range(max(1, len(c) - 260), len(c))]
+    atr = sum(trs[:14]) / 14 if len(trs) >= 14 else None
+    for x in trs[14:]:
+        atr = (atr * 13 + x) / 14
+    out = {"P": P, "atr": atr, "atrPct": atr / P * 100 if atr and P else None, "w1": back(7), "m1": back(30.44), "m3": back(91.3), "ytd": (P / c[iy] - 1) * 100 if iy >= 0 else None,
            "y1": back(365.25), "y3": back(3 * 365.25), "y5": back(5 * 365.25),
            "volDay": vd * 100, "volA": vd * ann * 100, "mdd": mdd * 100, "rsi": rsi, "macd": macd[-1], "macdSig": sig[-1],
            "hist": macd[-1] - sig[-1], "s20": s20, "s50": s50, "s200": s200, "bbU": bbU, "bbL": bbL,
@@ -582,13 +667,16 @@ def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, ne
     rated = [n["score"] for n in news[:8]]
     year = daily["rc"][-252:]
     session = market_session(imeta) if imeta else {"open": False, "start": None, "end": None}
+    levels = price_levels(daily, price)
+    for lv in levels:  # chance to close beyond the level in 5 trading days (from the calibrated range)
+        lv["chance5"] = level_chance(fc, lv["p"], lv["side"] == "R")
     an = analytics(daily, price, change, ref if ref is not daily else None, meta_info["cat"] == "crypto" and ticker != "EURUSD=X")
     return {
         "ticker": ticker, **meta_info, "at": now_iso(), "price": round(price, 5 if price < 20 else 2), "prevClose": round(float(prev), 5 if price < 20 else 2), "change": round(change, 3), "dayHigh": imeta.get("regularMarketDayHigh"), "dayLow": imeta.get("regularMarketDayLow"),
         "yearHigh": float(f"{max(year):.6g}"), "yearLow": float(f"{min(year):.6g}"), "marketTime": imeta.get("regularMarketTime"),
         "open": session["open"], "sessionStart": session["start"], "sessionEnd": session["end"],
         "forecast": fc, "news": news[:5], "newsTone": round(sum(rated) / len(rated), 2) if rated else None,
-        "an": an, "chart": chart_series(daily, iseries),
+        "an": an, "levels": levels, "chart": chart_series(daily, iseries),
     }
 
 

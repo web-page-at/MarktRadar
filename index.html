@@ -98,6 +98,11 @@
     .lf-chart{height:74px;margin-top:8px}.lf-chart svg{width:100%;height:100%;display:block}.lf-note{display:block;color:var(--muted);font-size:11px;margin-top:4px}
     .month{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:11px 12px}.month span{display:block;color:var(--muted);font-size:12px}.month b{display:block;font-size:16px;font-weight:800;margin-top:3px}.month small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px}
     .gl{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+    .lv{fill:none;stroke-width:1.2;stroke-dasharray:6 4;opacity:.75}.lv.r{stroke:var(--red)}.lv.s{stroke:var(--green)}.lv.strong{stroke-width:2;opacity:.9}
+    .lvlab,.tllab,.fiblab{position:absolute;transform:translateY(-50%) translateX(-4px);font-size:10.5px;font-weight:700;pointer-events:none;white-space:nowrap;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--panel) 85%,transparent)}.lvlab.r{color:var(--red-ink)}.lvlab.s{color:var(--green-ink)}
+    .tl{fill:none;stroke-width:1.6}.tl.up{stroke:var(--green)}.tl.down{stroke:var(--red)}.tl.broken{stroke-dasharray:5 3;opacity:.7}.tlp{fill:var(--gold)}.tllab{color:var(--ink-2)}.tllab.up{color:var(--green-ink)}.tllab.down{color:var(--red-ink)}
+    .fib{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:1 3;opacity:.7}.fiblab{color:var(--muted);font-weight:600}
+    .key.r{height:0;width:14px;background:none;border-top:2px dashed var(--red);margin-left:8px}.key.s{height:0;width:14px;background:none;border-top:2px dashed var(--green);margin-left:8px}
     .ylab{position:absolute;left:0;transform:translateY(-110%);font-size:10.5px;color:var(--faint);pointer-events:none;background:color-mix(in srgb,var(--panel) 80%,transparent);padding:0 3px;border-radius:3px}
     .area{opacity:.12}.line{fill:none;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
     .band{fill:var(--band)}.band50{fill:var(--band-2)}.mid{fill:none;stroke:var(--gold);stroke-width:2;stroke-dasharray:6 5}.today-line{stroke:var(--faint);stroke-dasharray:3 4;opacity:.6}
@@ -250,6 +255,9 @@
           <label><input type="checkbox" data-ov="s50"><i style="background:var(--blue)"></i>Ø 50 Tage</label>
           <label><input type="checkbox" data-ov="s200"><i style="background:var(--violet)"></i>Ø 200 Tage</label>
           <label><input type="checkbox" data-ov="bb"><i style="background:var(--faint)"></i>Bollinger-Bänder</label>
+          <label><input type="checkbox" data-ov="lv"><i style="background:var(--red)"></i>Widerstand / Unterstützung</label>
+          <label><input type="checkbox" data-ov="tl"><i style="background:var(--gold)"></i>Trendlinien</label>
+          <label><input type="checkbox" data-ov="fib"><i style="background:var(--muted)"></i>Fibonacci</label>
         </div>
         <div class="chart" id="chart" role="img" aria-label="Kursverlauf"><div class="chart-empty">Daten werden geladen…</div></div>
         <div class="xlabels" id="xlabels"></div>
@@ -293,6 +301,8 @@
         <div class="kv"><h4>Technische Indikatoren</h4><table id="xTech"></table></div>
         <div class="kv"><h4>Modell</h4><table id="xModel"></table></div>
       </div>
+      <div class="kv" style="margin-top:14px"><h4>Widerstände und Unterstützungen</h4><div class="tablewrap"><table class="daytable" id="xLevels"></table></div>
+        <p class="muted" style="font-size:11.5px;margin:6px 0 0">Aus Hochs und Tiefs der letzten 12 Monate, an denen der Kurs umgekehrt hat. „Chance in 5 T.“ = Wahrscheinlichkeit, dass der Kurs in 5 Handelstagen jenseits der Marke schließt, aus dem geprüften Bereichsmodell. Im 10-Jahres-Test (≈ 98 000 Fälle) bremsten solche Marken den Kurs nicht messbar – sie dienen der Orientierung.</p></div>
       <div class="kv" style="margin-top:14px"><h4>Prognose Tag für Tag</h4><div class="tablewrap"><table class="daytable" id="xDays"></table></div></div>
     </section>
 
@@ -355,7 +365,7 @@
   const current=()=>assets.find(a=>a.ticker===selected)||assets[0];
   const byTicker=t=>assets.find(a=>a.ticker===t);
   const logo=s=>`<span class="logo" style="background:${esc(s.color)}">${esc(s.mark)}</span>`;
-  const sevenDays=s=>s.ticker==='BTC-USD'||s.ticker==='ETH-USD';
+  const sevenDays=s=>s.cat==='crypto'&&s.ticker!=='EURUSD=X';
   // "heute" only while trading or when the last trade was today; otherwise it is the last trading day's change.
   const dayWord=s=>s.open||(s.marketTime&&new Date(s.marketTime*1000).toDateString()===new Date().toDateString())?'heute':'letzter Handelstag';
   function spark(s,w=72,h=26){const v=(s.chart?.['1M']||[]).map(p=>p[1]);if(v.length<2)return'';const lo=Math.min(...v),hi=Math.max(...v),up=v[v.length-1]>=v[0];return`<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="${up?css('--green'):css('--red')}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${v.map((n,j)=>`${(j*w/(v.length-1)).toFixed(1)},${(h-2-(n-lo)/(hi-lo||1)*(h-4)).toFixed(1)}`).join(' ')}"/></svg>`}
@@ -379,6 +389,9 @@
     if(a.pos52>=.9)score+=1;if(a.pos52<=.1)score-=1;
     {const nw=s.news||[],np=nw.filter(n=>n.sentiment==='Positive').length,nn=nw.filter(n=>n.sentiment==='Negative').length,newest=nw[0]?.time;
      if(nw.length)items.push({t:np>nn?'pos':nn>np?'neg':'neu',i:'✉',h:`Nachrichtenlage: ${np>nn?'eher positiv':nn>np?'eher negativ':'gemischt/neutral'}`,x:`${np} positiv, ${nn} negativ von ${nw.length} Meldungen${newest?` (neueste ${relTime(newest)})`:''}. Wird mit jedem Update neu gelesen, zählt aber nicht zur Bewertung oben.`})}
+    {const lv=s.levels||[],r=lv.find(l=>l.side==='R'),u=lv.find(l=>l.side==='S');
+     if(r||u)items.push({t:'neu',i:'≡',h:`Nächste Marken: ${r?`Widerstand ${val(r.p,s)} (${pct(r.dist_pct,1)})`:''}${r&&u?' · ':''}${u?`Unterstützung ${val(u.p,s)} (${pct(u.dist_pct,1)})`:''}`,
+       x:`${r&&r.chance5!=null?`Schluss über dem Widerstand in 5 Tagen: ${Math.round(r.chance5*100)} %. `:''}${u&&u.chance5!=null?`Unter der Unterstützung: ${Math.round(u.chance5*100)} %. `:''}Frühere Wendepunkte – im Test bremsten sie den Kurs nicht messbar.`})}
     const verdict=score>=2?['Eher positiv','pos']:score<=-2?['Eher negativ','neg']:['Gemischt','neu'];return{items,score,verdict}}
   function gaugeSvg(score){const v=Math.max(-3,Math.min(3,score))/3,ang=Math.PI*(1-(v+1)/2),x=32+26*Math.cos(ang),y=34-26*Math.sin(ang);
     return`<svg viewBox="0 0 64 36"><path d="M6 34A26 26 0 0 1 23 9.6" stroke="${css('--red')}" stroke-width="6" fill="none"/><path d="M24.5 9.1A26 26 0 0 1 39.5 9.1" stroke="${css('--gold')}" stroke-width="6" fill="none"/><path d="M41 9.6A26 26 0 0 1 58 34" stroke="${css('--green')}" stroke-width="6" fill="none"/><line x1="32" y1="34" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${css('--ink')}" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="34" r="3" fill="${css('--ink')}"/></svg>`}
@@ -391,6 +404,28 @@
     $('winners').innerHTML=list.slice(0,5).map(row).join('');$('losers').innerHTML=list.slice(-5).reverse().map(row).join('');
     document.querySelectorAll('.mv[data-t]').forEach(r=>r.onclick=()=>pick(r.dataset.t,true))}
 
+
+  // ---------- price levels, trend lines, Fibonacci
+  const OVDEF={s50:true,s200:true,bb:false,lv:true,tl:true,fib:false};
+  const ovOn=k=>ov[k]??OVDEF[k];
+  const LVTAG={'52w-high':'52-Wochen-Hoch','52w-low':'52-Wochen-Tief','10d-high':'Hoch der letzten Tage','10d-low':'Tief der letzten Tage'};
+  // Simple mode: the nearest resistance and support. Expert mode: all levels (switchable).
+  function chartLevels(s){const lv=s.levels||[];if(mode==='expert'&&!ovOn('lv'))return[];
+    const r=lv.filter(l=>l.side==='R'),u=lv.filter(l=>l.side==='S');
+    return(mode==='expert'?[...r.slice(0,2),...u.slice(0,2)]:[...r.slice(0,1),...u.slice(0,1)]).map((l,i,a)=>({...l,near:l===r[0]||l===u[0]}))}
+  // Trend lines through two turning points: the support line under all closes since its first point
+  // (rising) and the resistance line over all closes (falling). "gebrochen" = a later close beyond it by >1 %.
+  function trendLines(v){const n=v.length,k=Math.max(2,Math.round(n/30)),out=[];
+    const isLow=i=>v.slice(Math.max(0,i-k),i+k+1).every(x=>x>=v[i]),isHigh=i=>v.slice(Math.max(0,i-k),i+k+1).every(x=>x<=v[i]);
+    for(const up of[true,false]){let i2=-1;for(let i=n-1-k;i>=k;i--)if(up?isLow(i):isHigh(i)){i2=i;break}if(i2<0)continue;
+      let best=null,bs=up?-Infinity:Infinity;for(let j=0;j<=i2-2*k;j++){const sl=(v[i2]-v[j])/(i2-j);if(up?sl>bs:sl<bs){bs=sl;best=j}}
+      if(best==null||(up?bs<=0:bs>=0))continue;
+      const line=i=>v[i2]+bs*(i-i2),broken=v.slice(i2+1).some((x,j)=>up?x<line(i2+1+j)*.99:x>line(i2+1+j)*1.01);
+      out.push({up,i1:best,v1:v[best],i2,v2:v[i2],slope:bs,broken})}
+    return out}
+  // Fibonacci retracements between the high and low of the visible period.
+  function fibLevels(v){let hi=0,lo=0;v.forEach((x,i)=>{if(x>v[hi])hi=i;if(x<v[lo])lo=i});const H=v[hi],Lo=v[lo],down=hi>lo;
+    return[23.6,38.2,50,61.8,78.6].map(r=>({r:num(r,1),v:down?H-(H-Lo)*r/100:Lo+(H-Lo)*r/100}))}
   // ---------- chart
   const dayName=t=>new Date(t*1000).toLocaleDateString(L,{weekday:'short',day:'numeric',month:'numeric'});
   const DAILY=['PROG','1M','1J','5J','MAX'],SPLIT={PROG:.58,'1T':.7,'1W':.74,'1M':.74,'1J':.84,'5J':.88,MAX:.9};
@@ -441,13 +476,27 @@
       if(ov.s50)ovs.s50=cut(rolling(closes,50,mean));if(ov.s200)ovs.s200=cut(rolling(closes,200,mean));
       if(ov.bb){const m=rolling(closes,20,mean),sd=rolling(closes,20,std);ovs.bbU=cut(m.map((v,i)=>v==null?null:v+2*sd[i]));ovs.bbL=cut(m.map((v,i)=>v==null?null:v-2*sd[i]))}}
     const vals=pts.map(p=>p[1]);let all=[...vals];if(fc)fut.forEach(f=>all.push(f.low,f.high));Object.values(ovs).forEach(a=>a.forEach(v=>v!=null&&all.push(v)));
-    let min=Math.min(...all),max=Math.max(...all);const pad=(max-min)*.07||1;min-=pad;max+=pad;
+    let min=Math.min(...all),max=Math.max(...all);
+    const lvShow=off===0?chartLevels(s):[];{const span=max-min||1;for(const l of lvShow.filter(l=>l.near))if(l.p>max&&l.p-max<span*.6)max=l.p;else if(l.p<min&&min-l.p<span*.6)min=l.p}
+    const pad=(max-min)*.07||1;min-=pad;max+=pad;
     const w=720,h=260,split=fc?SPLIT[range]:null,X=i=>split==null?i*w/Math.max(1,n):(i<=last?i/Math.max(1,last)*split*w:(split+(i-last)/fut.length*(1-split))*w),Y=v=>h-10-(v-min)/(max-min)*(h-26);
     const up=vals[last]>=vals[0],color=up?css('--green'):css('--red');
     const coords=pts.map((p,i)=>`${X(i).toFixed(1)},${Y(p[1]).toFixed(1)}`),lastX=X(last),lastY=Y(vals[last]);
     const path=a=>{let d='',pen=false;a.forEach((v,i)=>{if(v==null){pen=false;return}d+=`${pen?'L':'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)} `;pen=true});return d};
     let svgOv='';if(ovs.bbU){const idx=ovs.bbU.map((v,i)=>v==null?null:i).filter(i=>i!=null);if(idx.length>1)svgOv+=`<path class="bbfill" d="M${idx.map(i=>`${X(i).toFixed(1)},${Y(ovs.bbU[i]).toFixed(1)}`).join(' L')} L${[...idx].reverse().map(i=>`${X(i).toFixed(1)},${Y(ovs.bbL[i]).toFixed(1)}`).join(' L')} Z"/><path class="ov bb" vector-effect="non-scaling-stroke" d="${path(ovs.bbU)}"/><path class="ov bb" vector-effect="non-scaling-stroke" d="${path(ovs.bbL)}"/>`}
     if(ovs.s50)svgOv+=`<path class="ov s50" vector-effect="non-scaling-stroke" d="${path(ovs.s50)}"/>`;if(ovs.s200)svgOv+=`<path class="ov s200" vector-effect="non-scaling-stroke" d="${path(ovs.s200)}"/>`;
+    let svgLv='',lvLab='';const labs=[],inView=v=>v>min&&v<max,lx=X(last),lpct=(100-lx/w*100).toFixed(1);
+    if(mode==='expert'&&ovOn('fib')&&daily){const fb=fibLevels(vals);fb.forEach(f=>{if(!inView(f.v))return;svgLv+=`<path class="fib" vector-effect="non-scaling-stroke" d="M0 ${Y(f.v).toFixed(1)}H${lx.toFixed(1)}"/>`;labs.push({y:Y(f.v),c:'fiblab',t:`Fibonacci ${f.r} %`})})}
+    for(const l of lvShow){if(!inView(l.p))continue;const y=Y(l.p).toFixed(1),r=l.side==='R';
+      svgLv+=`<path class="lv ${r?'r':'s'}${l.touches>=3||l.tag==='52w-high'||l.tag==='52w-low'?' strong':''}" vector-effect="non-scaling-stroke" d="M0 ${y}H${lx.toFixed(1)}"/>`;
+      labs.push({y:Y(l.p),c:`lvlab ${r?'r':'s'}`,t:`${r?'Widerstand':'Unterstützung'} ${val(l.p,s)}`})}
+    if(mode==='expert'&&ovOn('tl')&&daily&&pts.length>=20){for(const tl of trendLines(vals)){const y1=tl.v1+tl.slope*(last-tl.i1);
+      svgLv+=`<path class="tl ${tl.up?'up':'down'}${tl.broken?' broken':''}" vector-effect="non-scaling-stroke" d="M${X(tl.i1).toFixed(1)} ${Y(tl.v1).toFixed(1)}L${X(last).toFixed(1)} ${Y(y1).toFixed(1)}"/><circle class="tlp" cx="${X(tl.i1).toFixed(1)}" cy="${Y(tl.v1).toFixed(1)}" r="2.5"/><circle class="tlp" cx="${X(tl.i2).toFixed(1)}" cy="${Y(tl.v2).toFixed(1)}" r="2.5"/>`;
+      if(inView(y1))labs.push({y:Y(y1),c:`tllab ${tl.up?'up':'down'}`,t:`${tl.up?'Aufwärtstrend':'Abwärtstrend'}${tl.broken?' (gebrochen)':''} ${val(y1,s)}`})}}
+    // spread the labels so they never overlap (at least 15 px apart), then place them at the today line
+    labs.sort((a,b)=>a.y-b.y);for(let i=1;i<labs.length;i++)if(labs[i].y-labs[i-1].y<15)labs[i].y=labs[i-1].y+15;
+    {const over=labs.length?labs[labs.length-1].y-(h-4):0;if(over>0)labs.forEach(l=>l.y-=over)}
+    lvLab=labs.map(l=>`<span class="${l.c}" style="top:${(l.y/h*100).toFixed(1)}%;right:${lpct}%">${l.t}</span>`).join('');
     let extra='',labels='';
     if(fc){const xy=(k,v)=>`${X(last+k).toFixed(1)},${Y(v).toFixed(1)}`,st=`${lastX.toFixed(1)},${lastY.toFixed(1)}`;
       const poly=(a,b)=>`M${st} L${fut.map(f=>xy(f.k,f[a])).join(' L')} L${[...fut].reverse().map(f=>xy(f.k,f[b])).join(' L')} Z`;
@@ -456,7 +505,7 @@
       labels=lab(e.high,'hi','▲')+lab(e.mid,'mid','≈')+lab(e.low,'lo','▼')+`<span class="fc-today" style="left:${(lastX/w*100).toFixed(1)}%">jetzt</span>`;
       if(range==='PROG')$('fcDays').innerHTML=fut.map(f=>`<div class="fc-day"><span>${dayName(f.t)}</span><b class="num">≈ ${val(f.mid,s)}</b><small class="num">${val(f.low50,s)} – ${val(f.high50,s)}</small></div>`).join('')}
     const gy=[.15,.4,.65,.9].map(f=>10+f*(h-26)),ylabs=gy.map(y=>`<span class="ylab" style="top:${(y/h*100).toFixed(1)}%">${val(min+(h-10-y)/(h-26)*(max-min),s)}</span>`).join('');
-    $('chart').innerHTML=`<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path class="gl" d="${gy.map(y=>`M0 ${y.toFixed(1)}H720`).join('')}"/>${extra}<path class="area" fill="url(#ga)" d="M${coords.join(' L')} L${lastX} ${h} L0 ${h}Z"/>${svgOv}<polyline class="line" style="stroke:${color}" vector-effect="non-scaling-stroke" points="${coords.join(' ')}"/></svg>${ylabs}${labels}<div class="chart-vline"></div><div class="chart-dot"></div><div class="chart-tip"></div>`;
+    $('chart').innerHTML=`<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path class="gl" d="${gy.map(y=>`M0 ${y.toFixed(1)}H720`).join('')}"/>${extra}<path class="area" fill="url(#ga)" d="M${coords.join(' L')} L${lastX} ${h} L0 ${h}Z"/>${svgOv}${svgLv}<polyline class="line" style="stroke:${color}" vector-effect="non-scaling-stroke" points="${coords.join(' ')}"/></svg>${ylabs}${labels}${lvLab}<div class="chart-vline"></div><div class="chart-dot"></div><div class="chart-tip"></div>`;
     const span=spanDays(pts),mi=Math.round(last/2);
     const xl=range==='PROG'?[[0,dayName(pts[0][0])],[mi,dayName(pts[mi][0])],[last,'heute'],[n,dayName(fut[fut.length-1].t)]]
       :fc?[...[0,.33,.66].map(f=>Math.round(f*last)).map(i=>[i,axisLabel(pts[i][0],span)]),[last,'jetzt'],[n,'+5 Tage']]
@@ -467,7 +516,7 @@
     else if(range==='PROG'){const ti=tendInfo(fc);$('period').innerHTML=`Tendenz: <b class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word} (${ti.pct} %)</b> · Mitte ≈ ${val(fc.mid,s)}`}
     else if(range==='1T')$('period').innerHTML=`<b class="${cls(s.change)}">${pct(s.change)}</b> ${dayWord(s)}`;
     else $('period').innerHTML=`<b class="${cls(ch)}">${pct(ch)}</b> ${view.win!=null&&daily?`in ${Math.round(span)} Tagen`:RANGE_WORD[range]}`;
-    $('legend').innerHTML=fc?'<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10) <i class="key d"></i>Mitte':off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
+    $('legend').innerHTML=fc?'<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10) <i class="key d"></i>Mitte'+(lvShow.length?' <i class="key r"></i>Widerstand <i class="key s"></i>Unterstützung':''):off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
     const pan=$('pan');pan.hidden=!daily;
     if(daily){const atStart=startI<=0;$('panOlder').disabled=$('panBack').disabled=atStart;$('panNewer').disabled=$('panToday').disabled=off===0;$('panIn').disabled=win<=8;$('panOut').disabled=win>=base.length;
       $('panInfo').textContent=hist[s.ticker]?(off===0?'Wischen oder „Älter“ zeigt frühere Kurse':`${Math.round(off/(sevenDays(s)?365:252)*12)} Monate zurück`):'Lade alle Tageskurse…'}
@@ -499,7 +548,7 @@
   function setRange(r){range=r;store.set('mr_range2',r);resetView();document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===r));renderChart()}
   document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setRange(b.dataset.range));
   $('showProg').onclick=()=>{setRange('PROG');$('chartPanel').scrollIntoView({behavior:'smooth'})};
-  document.querySelectorAll('[data-ov]').forEach(c=>{c.checked=!!ov[c.dataset.ov];c.onchange=()=>{ov[c.dataset.ov]=c.checked;store.set('mr_ov',ov);if(c.checked&&!DAILY.includes(range))setRange('1J');else renderChart()}});
+  document.querySelectorAll('[data-ov]').forEach(c=>{c.checked=ovOn(c.dataset.ov);c.onchange=()=>{ov[c.dataset.ov]=c.checked;store.set('mr_ov',ov);if(c.checked&&c.dataset.ov!=='lv'&&!DAILY.includes(range))setRange('1J');else renderChart()}});
 
   // Tendency: the direction with the higher probability; strength from the distance to 50 %.
   function tendInfo(f){const p=f.p_up,up=p>=.5,d=Math.abs(p-.5);return{up,p,arrow:up?'↗':'↘',pct:Math.round((up?p:1-p)*100),
@@ -545,7 +594,8 @@
     if(!a){['xPerf','xRisk','xTech','xModel','xDays'].forEach(id=>$(id).innerHTML='<tr><td>Keine Daten</td></tr>');return}
     const p=v=>[pct(v),cls(v)];
     $('xPerf').innerHTML=kvRows([['1 Woche',...p(a.w1)],['1 Monat',...p(a.m1)],['3 Monate',...p(a.m3)],['Seit Jahresbeginn',...p(a.ytd)],['1 Jahr',...p(a.y1)],['3 Jahre',...p(a.y3)],['5 Jahre',...p(a.y5)]]);
-    $('xRisk').innerHTML=kvRows([['Volatilität (20 T., p. a.)',`${num(a.volA,1)} %`],['Üblicher Tagesausschlag',`± ${num(a.volDay,2)} %`],['Max. Rückgang (12 M.)',pct(a.mdd),'down'],['Beta zum S&P 500',a.beta==null?'—':num(a.beta,2)],['Korrelation zum S&P 500',a.corr==null?'—':num(a.corr,2)],['12-M.-Hoch',val(a.hi,s)],['12-M.-Tief',val(a.lo,s)]]);
+    $('xRisk').innerHTML=kvRows([['Volatilität (20 T., p. a.)',`${num(a.volA,1)} %`],['Üblicher Tagesausschlag',`± ${num(a.volDay,2)} %`],['Max. Rückgang (12 M.)',pct(a.mdd),'down'],['Beta zum S&P 500',a.beta==null?'—':num(a.beta,2)],['Korrelation zum S&P 500',a.corr==null?'—':num(a.corr,2)],['Ø Tagesspanne (ATR 14)',a.atrPct!=null?`${num(a.atrPct,2)} % (${val(a.atr,s)})`:'—'],['12-M.-Hoch',`${val(a.hi,s)} (${pct((a.P/a.hi-1)*100)})`],['12-M.-Tief',`${val(a.lo,s)} (${pct((a.P/a.lo-1)*100)})`]]);
+    const lv=s.levels||[];$('xLevels').innerHTML=lv.length?`<tr><th>Marke</th><th>Kurs</th><th>Abstand</th><th>Berührungen</th><th>Zuletzt</th><th>Chance in 5 T.</th></tr>`+[...lv].sort((x,y)=>y.p-x.p).map(l=>`<tr><td class="${l.side==='R'?'down':'up'}">${l.side==='R'?'Widerstand':'Unterstützung'}${l.tag?` <small class="muted">${LVTAG[l.tag]}</small>`:''}</td><td>${val(l.p,s)}</td><td class="${cls(l.dist_pct)}">${pct(l.dist_pct)}</td><td>${l.touches}×</td><td>${new Date(l.last*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'2-digit'})}</td><td>${l.chance5!=null?`${Math.round(l.chance5*100)} % ${l.side==='R'?'darüber':'darunter'}`:'—'}</td></tr>`).join(''):'<tr><td>Keine Marken</td></tr>';
     $('xTech').innerHTML=kvRows([['RSI (14)',num(a.rsi,1),a.rsi>=70||a.rsi<=30?'down':''],['MACD / Signal',`${num(a.macd,decimals(a.P)>2?4:2)} / ${num(a.macdSig,decimals(a.P)>2?4:2)}`,a.hist>=0?'up':'down'],['Ø 20 Tage',val(a.s20,s)],['Ø 50 Tage',`${val(a.s50,s)} (${pct(a.dist50)})`,cls(a.dist50)],['Ø 200 Tage',a.s200?`${val(a.s200,s)} (${pct(a.dist200)})`:'—',cls(a.dist200)],['Bollinger %B',num(a.pb*100,0)+' %'],['Lage in 12-M.-Spanne',num(a.pos52*100,0)+' %']]);
     const st=data?.model?.metrics;
     $('xModel').innerHTML=f?kvRows([['Tendenz 5 T.',`${tendInfo(f).arrow} ${tendInfo(f).word}`,tendInfo(f).up?'up':'down'],['P(höher in 5 T.)',`${num(f.p_up*100,1)} %`],['Basisrate (historisch)',`${num(f.base_rate*100,1)} %`],['Verschiebung durch VIX-Regime',`${f.tend_shift>=0?'+':'−'}${num(Math.abs(f.tend_shift||0)*100,2)} Pkt.`],['VIX aktuell',f.vix!=null?num(f.vix,2):'—'],['Tendenz-Trefferquote (Test, dieser Wert)',f.tend_hit!=null?`${num(f.tend_hit*100,1)} %`:'—'],['Rohes 22-Merkmale-Modell (nicht genutzt)',`${num(f.raw_model_p_up*100,1)} %`],['Erw. Schwankung 5 T.',`± ${num(f.vol_5d_pct,2)} %`],['Volatilität p. a. (Modell)',`${num(f.vol_annual_pct,1)} %`],['Backtest-Trefferquote 80-%-Bereich',f.range_coverage!=null?`${num(f.range_coverage*100,1)} %`:'—'],['Backtest-Trefferquote 50-%-Bereich',f.range_coverage50!=null?`${num(f.range_coverage50*100,1)} %`:'—'],['1 Monat (80 %)',f.month?`${val(f.month.low,s)} – ${val(f.month.high,s)}`:'—'],['Backtest-Stichprobe',f.backtest_samples?.toLocaleString(L)||'—']]):'<tr><td>Prognose wird berechnet…</td></tr>';
@@ -650,7 +700,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=11',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=12',{updateViaCache:'none'}).catch(()=>{});
   </script>
 </body>
 </html>

@@ -32,7 +32,7 @@ HORIZON = 5                       # main forecast: one trading week
 MONTH = 21                        # about one calendar month of trading days
 HORIZONS = [1, 2, 3, 4, 5, MONTH]  # every one gets its own fitted and tested range model
 QUANTILES = [0.10, 0.25, 0.50, 0.75, 0.90]  # 80% range, 50% range, middle
-MODEL_VERSION = "3.1"
+MODEL_VERSION = "3.2"
 TEND_LAMBDA = 10000.0  # strong shrinkage: the tendency signal is small and must not overfit
 FEATURE_NAMES = [
     "ret_1d", "ret_5d", "ret_20d", "ret_60d", "ret_120d", "ret_252d",
