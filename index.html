@@ -21,7 +21,7 @@
       --green:#0f9d6c;--green-bg:#e6f6ee;--green-ink:#0a7a53;
       --red:#d92d20;--red-bg:#fdecea;--red-ink:#b42318;
       --gold:#b7791f;--gold-bg:#fdf3e1;--gold-ink:#93610f;
-      --blue:#2f6fed;--violet:#7a5af8;
+      --blue:#2f6fed;--violet:#7a5af8;--fibc:#0e9aa7;
       --band:#e9a23b26;--band-2:#e9a23b55;--accent:#101828;--accent-ink:#ffffff;
       --shadow:0 1px 2px #1018280d,0 4px 16px #1018280a;--radius:16px;
     }
@@ -29,7 +29,7 @@
       --bg:#0b1012;--panel:#121a1d;--panel-2:#0f1618;--hover:#18232600;--line:#22303333;--line:#223033;--line-2:#2c3d40;
       --ink:#eaf1ef;--ink-2:#c5d0ce;--muted:#8e9c9d;--faint:#6c7b7c;
       --green:#36d6a2;--green-bg:#12352a;--green-ink:#8ce7c6;--red:#ff7a72;--red-bg:#3a2323;--red-ink:#ffa39d;
-      --gold:#f0c674;--gold-bg:#3a3020;--gold-ink:#f3d28f;--blue:#6d9bff;--violet:#a48bff;
+      --gold:#f0c674;--gold-bg:#3a3020;--gold-ink:#f3d28f;--blue:#6d9bff;--violet:#a48bff;--fibc:#3cc8d8;
       --band:#f0c67422;--band-2:#f0c67455;--accent:#eaf1ef;--accent-ink:#0b1012;--shadow:0 10px 30px #00000033;
     }}
     *{box-sizing:border-box}
@@ -100,8 +100,12 @@
     .gl{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
     .lv{fill:none;stroke-width:1.2;stroke-dasharray:6 4;opacity:.75}.lv.r{stroke:var(--red)}.lv.s{stroke:var(--green)}.lv.strong{stroke-width:2;opacity:.9}
     .lvlab,.tllab,.fiblab{position:absolute;transform:translateY(-50%) translateX(-4px);font-size:10.5px;font-weight:700;pointer-events:none;white-space:nowrap;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--panel) 85%,transparent)}.lvlab.r{color:var(--red-ink)}.lvlab.s{color:var(--green-ink)}
-    .tl{fill:none;stroke-width:1.6}.tl.up{stroke:var(--green)}.tl.down{stroke:var(--red)}.tl.broken{stroke-dasharray:5 3;opacity:.7}.tlp{fill:var(--gold)}.tllab{color:var(--ink-2)}.tllab.up{color:var(--green-ink)}.tllab.down{color:var(--red-ink)}
-    .fib{fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:1 3;opacity:.7}.fiblab{color:var(--muted);font-weight:600}
+    .tl{fill:none;stroke-width:2.2}.tl.ahead{stroke-dasharray:6 4;opacity:.6}.tlp.up{fill:var(--green)}.tlp.down{fill:var(--red)}.tl.up{stroke:var(--green)}.tl.down{stroke:var(--red)}.tl.broken{stroke-dasharray:5 3;opacity:.7}.tlp{fill:var(--gold)}.tllab{color:var(--ink-2)}.tllab.up{color:var(--green-ink)}.tllab.down{color:var(--red-ink)}
+    .fib{fill:none;stroke:var(--fibc);stroke-width:1;stroke-dasharray:4 3;opacity:.75}.fib.key{stroke-width:1.6;opacity:1;stroke-dasharray:none}.fib.edge{stroke-width:1.3;opacity:.9;stroke-dasharray:none}.fiblab{color:var(--fibc);font-weight:600}
+    .fibband{fill:var(--fibc);opacity:.05}.fibband.alt{opacity:.11}.fibdiag{fill:none;stroke:var(--fibc);stroke-width:1.4;stroke-dasharray:2 4;opacity:.9}.fibp{fill:var(--fibc);stroke:var(--panel);stroke-width:1.5}
+    .inl{position:absolute;transform:translate(4px,-50%);font-size:10px;font-weight:700;pointer-events:none;white-space:nowrap;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--panel) 88%,transparent);line-height:1.35}
+    .inl.s50{color:var(--blue)}.inl.s200{color:var(--violet)}.inl.bb{color:var(--muted);font-weight:600}.inl.fibt{color:var(--fibc);font-weight:600}.inl.fibt.key{font-weight:800}.inl.rt{transform:translate(calc(-100% - 4px),-50%)}.inl.fibt.name{font-size:10.5px;font-weight:800;border:1px solid color-mix(in srgb,var(--fibc) 40%,transparent)}
+    .inl.tlt{transform:translate(-50%,-50%);font-size:10.5px}.inl.tlt.up{color:var(--green-ink)}.inl.tlt.down{color:var(--red-ink)}
     .key.r{height:0;width:14px;background:none;border-top:2px dashed var(--red);margin-left:8px}.key.s{height:0;width:14px;background:none;border-top:2px dashed var(--green);margin-left:8px}
     .ylab{position:absolute;left:0;transform:translateY(-110%);font-size:10.5px;color:var(--faint);pointer-events:none;background:color-mix(in srgb,var(--panel) 80%,transparent);padding:0 3px;border-radius:3px}
     .area{opacity:.12}.line{fill:none;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
@@ -427,8 +431,10 @@
       out.push({up,i1:best,v1:v[best],i2,v2:v[i2],slope:bs,broken})}
     return out}
   // Fibonacci retracements between the high and low of the visible period.
-  function fibLevels(v){let hi=0,lo=0;v.forEach((x,i)=>{if(x>v[hi])hi=i;if(x<v[lo])lo=i});const H=v[hi],Lo=v[lo],down=hi>lo;
-    return[23.6,38.2,50,61.8,78.6].map(r=>({r:num(r,1),v:down?H-(H-Lo)*r/100:Lo+(H-Lo)*r/100}))}
+  // Fibonacci retracements of the big move in the visible period (high -> low or low -> high).
+  // 0 % = end of the move, 100 % = its start; the levels show how far the price has come back.
+  function fibLevels(v){let hi=0,lo=0;v.forEach((x,i)=>{if(x>v[hi])hi=i;if(x<v[lo])lo=i});const H=v[hi],Lo=v[lo],down=hi<lo;
+    return{hi,lo,H,Lo,down,lv:[0,23.6,38.2,50,61.8,78.6,100].map(r=>({r,v:down?Lo+(H-Lo)*r/100:H-(H-Lo)*r/100}))}}
   // ---------- chart
   const dayName=t=>new Date(t*1000).toLocaleDateString(L,{weekday:'short',day:'numeric',month:'numeric'});
   const DAILY=['PROG','1M','1J','5J','MAX'],SPLIT={PROG:.58,'1T':.7,'1W':.74,'1M':.74,'1J':.84,'5J':.88,MAX:.9};
@@ -476,8 +482,8 @@
     // expert overlays need consecutive daily closes
     const showOv=mode==='expert'&&daily&&!sparse,ovs={};
     if(showOv){const closes=base.map(p=>p[1]),cut=a=>a.slice(startI,startI+win);
-      if(ov.s50)ovs.s50=cut(rolling(closes,50,mean));if(ov.s200)ovs.s200=cut(rolling(closes,200,mean));
-      if(ov.bb){const m=rolling(closes,20,mean),sd=rolling(closes,20,std);ovs.bbU=cut(m.map((v,i)=>v==null?null:v+2*sd[i]));ovs.bbL=cut(m.map((v,i)=>v==null?null:v-2*sd[i]))}}
+      if(ovOn('s50'))ovs.s50=cut(rolling(closes,50,mean));if(ovOn('s200'))ovs.s200=cut(rolling(closes,200,mean));
+      if(ovOn('bb')){const m=rolling(closes,20,mean),sd=rolling(closes,20,std);ovs.bbU=cut(m.map((v,i)=>v==null?null:v+2*sd[i]));ovs.bbL=cut(m.map((v,i)=>v==null?null:v-2*sd[i]))}}
     const vals=pts.map(p=>p[1]);let all=[...vals];if(fc)fut.forEach(f=>all.push(f.low,f.high));Object.values(ovs).forEach(a=>a.forEach(v=>v!=null&&all.push(v)));
     let min=Math.min(...all),max=Math.max(...all);
     const lvShow=off===0?chartLevels(s):[];{const span=max-min||1;for(const l of lvShow.filter(l=>l.near))if(l.p>max&&l.p-max<span*.6)max=l.p;else if(l.p<min&&min-l.p<span*.6)min=l.p}
@@ -488,18 +494,38 @@
     const path=a=>{let d='',pen=false;a.forEach((v,i)=>{if(v==null){pen=false;return}d+=`${pen?'L':'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)} `;pen=true});return d};
     let svgOv='';if(ovs.bbU){const idx=ovs.bbU.map((v,i)=>v==null?null:i).filter(i=>i!=null);if(idx.length>1)svgOv+=`<path class="bbfill" d="M${idx.map(i=>`${X(i).toFixed(1)},${Y(ovs.bbU[i]).toFixed(1)}`).join(' L')} L${[...idx].reverse().map(i=>`${X(i).toFixed(1)},${Y(ovs.bbL[i]).toFixed(1)}`).join(' L')} Z"/><path class="ov bb" vector-effect="non-scaling-stroke" d="${path(ovs.bbU)}"/><path class="ov bb" vector-effect="non-scaling-stroke" d="${path(ovs.bbL)}"/>`}
     if(ovs.s50)svgOv+=`<path class="ov s50" vector-effect="non-scaling-stroke" d="${path(ovs.s50)}"/>`;if(ovs.s200)svgOv+=`<path class="ov s200" vector-effect="non-scaling-stroke" d="${path(ovs.s200)}"/>`;
-    let svgLv='',lvLab='';const labs=[],inView=v=>v>min&&v<max,lx=X(last),lpct=(100-lx/w*100).toFixed(1);
-    if(mode==='expert'&&ovOn('fib')&&daily){const fb=fibLevels(vals);fb.forEach(f=>{if(!inView(f.v))return;svgLv+=`<path class="fib" vector-effect="non-scaling-stroke" d="M0 ${Y(f.v).toFixed(1)}H${lx.toFixed(1)}"/>`;labs.push({y:Y(f.v),c:'fiblab',t:`Fibonacci ${f.r} %`})})}
+    let svgLv='',lvLab='';const labs=[],inl=[],inView=v=>v>min&&v<max,lx=X(last),lpct=(100-lx/w*100).toFixed(1);
+    // inline name tags right on a line: tag(index, value, class, text, above?)
+    const tag=(i,v,c,t,above=true)=>inl.push({x:X(i),y:Y(v)+(above?-9:9),c,t});
+    const tagAt=(a,f,c,t,above)=>{const i=Math.round(last*f);for(let k=i;k<=last;k++)if(a[k]!=null)return tag(k,a[k],c,t,above)};
+    if(ovs.s50)tagAt(ovs.s50,.55,'inl s50','Ø 50 Tage',true);
+    if(ovs.s200)tagAt(ovs.s200,.72,'inl s200','Ø 200 Tage',false);
+    if(ovs.bbU){tagAt(ovs.bbU,.3,'inl bb','Bollinger oben',true);tagAt(ovs.bbL,.3,'inl bb','Bollinger unten',false)}
+    if(mode==='expert'&&ovOn('fib')&&daily&&last>=10){const fb=fibLevels(vals),a=Math.min(fb.hi,fb.lo),b=Math.max(fb.hi,fb.lo),x0=X(a);
+      if(b-a>=3){const L=fb.lv;
+        for(let k=0;k<L.length-1;k++){const y1=Y(L[k].v),y2=Y(L[k+1].v);svgLv+=`<rect class="fibband${k%2?' alt':''}" x="${x0.toFixed(1)}" y="${Math.min(y1,y2).toFixed(1)}" width="${(lx-x0).toFixed(1)}" height="${Math.abs(y2-y1).toFixed(1)}"/>`}
+        L.forEach(f=>{const y=Y(f.v).toFixed(1);svgLv+=`<path class="fib${f.r===0||f.r===100?' edge':''}${f.r===61.8||f.r===38.2?' key':''}" vector-effect="non-scaling-stroke" d="M${x0.toFixed(1)} ${y}H${lx.toFixed(1)}"/>`});
+        svgLv+=`<path class="fibdiag" vector-effect="non-scaling-stroke" d="M${X(fb.hi).toFixed(1)} ${Y(fb.H).toFixed(1)}L${X(fb.lo).toFixed(1)} ${Y(fb.Lo).toFixed(1)}"/><circle class="fibp" cx="${X(fb.hi).toFixed(1)}" cy="${Y(fb.H).toFixed(1)}" r="3.5"/><circle class="fibp" cx="${X(fb.lo).toFixed(1)}" cy="${Y(fb.Lo).toFixed(1)}" r="3.5"/>`;
+        // level tags at the start of the drawing, spread so they never overlap
+        const fl=L.map(f=>({y:Y(f.v),t:`${num(f.r,f.r%1?1:0)} %${f.r===0?(fb.down?' (Tief)':' (Hoch)'):f.r===100?(fb.down?' (Hoch)':' (Tief)'):''} · ${val(f.v,s)}`,key:f.r===61.8||f.r===38.2})).sort((p,q)=>p.y-q.y);
+        for(let k=1;k<fl.length;k++)if(fl[k].y-fl[k-1].y<13)fl[k].y=fl[k-1].y+13;
+        fl.forEach(f=>inl.push({x:x0,y:f.y,c:`inl fibt${f.key?' key':''}`,t:f.t}));
+        {const top=fl[0].y-14,bot=fl[fl.length-1].y+14;const rt=x0>w*.45;inl.push({x:rt?lx:x0,y:top>6?top:bot,c:`inl fibt name${rt?' rt':''}`,t:fb.down?'Fibonacci: Erholung vom Rückgang':'Fibonacci: Rücksetzer vom Anstieg'})}}}
     for(const l of lvShow){if(!inView(l.p))continue;const y=Y(l.p).toFixed(1),r=l.side==='R';
       svgLv+=`<path class="lv ${r?'r':'s'}${l.touches>=3||l.tag==='52w-high'||l.tag==='52w-low'?' strong':''}" vector-effect="non-scaling-stroke" d="M0 ${y}H${lx.toFixed(1)}"/>`;
       labs.push({y:Y(l.p),c:`lvlab ${r?'r':'s'}`,t:`${r?'Widerstand':'Unterstützung'} ${val(l.p,s)}`})}
     if(mode==='expert'&&ovOn('tl')&&daily&&pts.length>=20){for(const tl of trendLines(vals)){const y1=tl.v1+tl.slope*(last-tl.i1);
-      svgLv+=`<path class="tl ${tl.up?'up':'down'}${tl.broken?' broken':''}" vector-effect="non-scaling-stroke" d="M${X(tl.i1).toFixed(1)} ${Y(tl.v1).toFixed(1)}L${X(last).toFixed(1)} ${Y(y1).toFixed(1)}"/><circle class="tlp" cx="${X(tl.i1).toFixed(1)}" cy="${Y(tl.v1).toFixed(1)}" r="2.5"/><circle class="tlp" cx="${X(tl.i2).toFixed(1)}" cy="${Y(tl.v2).toFixed(1)}" r="2.5"/>`;
+      const nEnd=fc?n:last,yE=tl.v1+tl.slope*(nEnd-tl.i1),cl=`tl ${tl.up?'up':'down'}${tl.broken?' broken':''}`;
+      svgLv+=`<path class="${cl}" vector-effect="non-scaling-stroke" d="M${X(tl.i1).toFixed(1)} ${Y(tl.v1).toFixed(1)}L${X(last).toFixed(1)} ${Y(y1).toFixed(1)}"/>`;
+      if(nEnd>last&&yE>min&&yE<max)svgLv+=`<path class="${cl} ahead" vector-effect="non-scaling-stroke" d="M${X(last).toFixed(1)} ${Y(y1).toFixed(1)}L${X(nEnd).toFixed(1)} ${Y(yE).toFixed(1)}"/>`;
+      svgLv+=`<circle class="tlp ${tl.up?'up':'down'}" cx="${X(tl.i1).toFixed(1)}" cy="${Y(tl.v1).toFixed(1)}" r="3.5"/><circle class="tlp ${tl.up?'up':'down'}" cx="${X(tl.i2).toFixed(1)}" cy="${Y(tl.v2).toFixed(1)}" r="3.5"/>`;
+      {const im=Math.round((tl.i1+tl.i2)/2);tag(im,tl.v1+tl.slope*(im-tl.i1),`inl tlt ${tl.up?'up':'down'}`,`${tl.up?'Aufwärtstrend':'Abwärtstrend'}${tl.broken?' – gebrochen':''}`,!tl.up)}
       if(inView(y1))labs.push({y:Y(y1),c:`tllab ${tl.up?'up':'down'}`,t:`${tl.up?'Aufwärtstrend':'Abwärtstrend'}${tl.broken?' (gebrochen)':''} ${val(y1,s)}`})}}
     // spread the labels so they never overlap (at least 15 px apart), then place them at the today line
     labs.sort((a,b)=>a.y-b.y);for(let i=1;i<labs.length;i++)if(labs[i].y-labs[i-1].y<15)labs[i].y=labs[i-1].y+15;
     {const over=labs.length?labs[labs.length-1].y-(h-4):0;if(over>0)labs.forEach(l=>l.y-=over)}
-    lvLab=labs.map(l=>`<span class="${l.c}" style="top:${(l.y/h*100).toFixed(1)}%;right:${lpct}%">${l.t}</span>`).join('');
+    lvLab=labs.map(l=>`<span class="${l.c}" style="top:${(l.y/h*100).toFixed(1)}%;right:${lpct}%">${l.t}</span>`).join('')
+      +inl.filter(l=>l.y>4&&l.y<h-4).map(l=>`<span class="${l.c}" style="top:${(l.y/h*100).toFixed(1)}%;left:${(l.x/w*100).toFixed(1)}%">${l.t}</span>`).join('');
     let extra='',labels='';
     if(fc){const xy=(k,v)=>`${X(last+k).toFixed(1)},${Y(v).toFixed(1)}`,st=`${lastX.toFixed(1)},${lastY.toFixed(1)}`;
       const poly=(a,b)=>`M${st} L${fut.map(f=>xy(f.k,f[a])).join(' L')} L${[...fut].reverse().map(f=>xy(f.k,f[b])).join(' L')} Z`;
@@ -709,7 +735,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=14',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=15',{updateViaCache:'none'}).catch(()=>{});
   </script>
 </body>
 </html>
