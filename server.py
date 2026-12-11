@@ -31,7 +31,7 @@ os.chdir(ROOT)
 DB = ROOT / "marktradar.sqlite3"
 REFRESH_SECONDS = 300
 FULL_HISTORY_SECONDS = 6 * 3600
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MarktRadar/2.1"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) marketRadar/2.1"
 
 # cat: us | eu | index | commodity | crypto ;  unit is shown after the price (e.g. per ounce)
 def _sym(name, exchange, color, mark, cat, cur="USD", unit=""):

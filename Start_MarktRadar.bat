@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title MarktRadar
+title marketRadar
 
 set "PYTHON="
 if exist ".venv\Scripts\python.exe" goto run

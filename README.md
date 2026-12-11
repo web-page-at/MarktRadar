@@ -8,7 +8,7 @@ Clear market overview in simple German for **44 instruments**: 20 US stocks, 9 E
 
 ## Online (phone and PC)
 
-**https://web-page-at.github.io/MarktRadar/** – runs on GitHub, no PC needed. A GitHub Actions job (`.github/workflows/pages.yml`) loads prices and news, retrains the model once per trading day and publishes the result to GitHub Pages. GitHub's own timer turned out to be unreliable (33 instead of several hundred runs in ten days), so every run starts the next one itself: about every **5 minutes** on weekdays 07:00–21:30 UTC (European and US trading hours) and every 20 minutes otherwise. A half-hourly schedule only restarts the chain if it ever breaks, and a failed Pages deployment is retried once. The trained model and the saved forecasts are kept as JSON on the `data` branch. On the iPhone: open the link in Safari → Share → **Add to Home Screen**.
+**https://web-page-at.github.io/marketRadar/** – runs on GitHub, no PC needed. A GitHub Actions job (`.github/workflows/pages.yml`) loads prices and news, retrains the model once per trading day and publishes the result to GitHub Pages. GitHub's own timer turned out to be unreliable (33 instead of several hundred runs in ten days), so every run starts the next one itself: about every **5 minutes** on weekdays 07:00–21:30 UTC (European and US trading hours) and every 20 minutes otherwise. A half-hourly schedule only restarts the chain if it ever breaks, and a failed Pages deployment is retried once. The trained model and the saved forecasts are kept as JSON on the `data` branch. On the iPhone: open the link in Safari → Share → **Add to Home Screen**.
 
 Each run also re-enables the workflow via the API, so GitHub's 60-day inactivity pause cannot stop it.
 
