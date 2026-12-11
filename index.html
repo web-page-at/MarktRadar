@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f4f6f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b1012" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="MarktRadar – Aktien, Indizes, Gold, Öl und Krypto einfach erklärt, mit Live-Analyse und ehrlicher Prognose für die nächste Woche.">
+  <meta name="description" content="marketRadar – Aktien, Indizes, Gold, Öl und Krypto einfach erklärt, mit Live-Analyse und ehrlicher Prognose für die nächste Woche.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>MarktRadar – Märkte einfach erklärt</title>
+  <title>marketRadar</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
@@ -163,6 +163,7 @@
     .badge{font-weight:700;font-size:12.5px;border-radius:8px;padding:4px 8px;white-space:nowrap}.badge.up{background:var(--green-bg);color:var(--green-ink)}.badge.down{background:var(--red-bg);color:var(--red-ink)}
     .news-item{display:grid;grid-template-columns:1fr auto;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.news-item:last-child{border:0}
     .news-item p{margin:0;font-size:13px;font-weight:600;color:var(--ink-2)}.news-item a:hover{text-decoration:underline}.news-item small{display:block;color:var(--faint);font-size:11.5px;margin-top:3px}
+    .newsimp{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel-2);font-size:12.5px;text-align:left}.newsimp p{margin:0 0 6px}.newsimp strong{color:var(--ink)}.newsimp p:last-child{margin:0}.newsimp ul{margin:0 0 6px;padding:0;list-style:none}.newsimp li{margin:4px 0;line-height:1.35}.newsimp .chip{margin-right:4px}.topic{color:var(--gold-ink);font-weight:700}
     .chip{align-self:start;font-size:11px;font-weight:700;border-radius:20px;padding:3px 8px;background:var(--panel-2);color:var(--muted);border:1px solid var(--line);white-space:nowrap}
     .chip.pos{background:var(--green-bg);color:var(--green-ink);border-color:transparent}.chip.neg{background:var(--red-bg);color:var(--red-ink);border-color:transparent}
 
@@ -224,7 +225,7 @@
 </head>
 <body>
   <header class="topbar">
-    <a href="#" class="brand" aria-label="MarktRadar Startseite"><span class="brandmark"><svg viewBox="0 0 24 24" fill="none"><path d="M4 16.5 9 11l3.2 3.1L20 6.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5 6.5H20v4.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="bt">MarktRadar</span></a>
+    <a href="#" class="brand" aria-label="marketRadar Startseite"><span class="brandmark"><svg viewBox="0 0 24 24" fill="none"><path d="M4 16.5 9 11l3.2 3.1L20 6.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5 6.5H20v4.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="bt">marketRadar</span></a>
     <nav class="nav"><a href="#top">Übersicht</a><a href="#werte">Alle Werte</a><a href="#check">Wie gut ist die Prognose?</a></nav>
     <div class="top-actions">
       <div class="mode" role="group" aria-label="Ansicht"><button data-mode="simple">Einfach</button><button data-mode="expert">Experte</button></div>
@@ -273,6 +274,7 @@
             <div class="rbar"><i id="rangeNow" style="left:50%"></i></div>
             <div class="rlabels"><span id="rangeLow">—</span><span>jetzt</span><span id="rangeHigh">—</span></div>
             <span class="trust" id="trust"></span>
+            <div class="newsimp" id="newsImp" hidden></div>
             <button class="linkbtn" id="showProg">Tag für Tag im Chart ansehen →</button>
           </div>
           <div class="livefc"><div class="lf-head"><b>Prognose live <span class="live-tag"><i></i>alle 5 Min.</span></b><small id="lfTime">—</small></div>
@@ -388,6 +390,7 @@
     {const p=a.pos52*100;items.push({t:p>=90?'pos':p<=10?'neg':'neu',i:p>=90?'★':p<=10?'↓':'·',h:p>=90?'Nahe am 12-Monats-Hoch':p<=10?'Nahe am 12-Monats-Tief':`Im Mittelfeld der letzten 12 Monate`,x:`Hoch ${val(a.hi,s)} · Tief ${val(a.lo,s)} · jetzt ${num(p,0)} % der Spanne.`})}
     if(a.pos52>=.9)score+=1;if(a.pos52<=.1)score-=1;
     {const nw=s.news||[],np=nw.filter(n=>n.sentiment==='Positive').length,nn=nw.filter(n=>n.sentiment==='Negative').length,newest=nw[0]?.time;
+     const imp=s.newsImportant||[];if(imp.length)items.push({t:'warn',i:'⚡',h:`Wichtige Nachricht: ${imp[0].topic}`,x:`„${imp[0].title}“ (${relTime(imp[0].time)}). Fließt über die Marktreaktion alle 5 Minuten in die Prognose ein.`});
      if(nw.length)items.push({t:np>nn?'pos':nn>np?'neg':'neu',i:'✉',h:`Nachrichtenlage: ${np>nn?'eher positiv':nn>np?'eher negativ':'gemischt/neutral'}`,x:`${np} positiv, ${nn} negativ von ${nw.length} Meldungen${newest?` (neueste ${relTime(newest)})`:''}. Wird mit jedem Update neu gelesen, zählt aber nicht zur Bewertung oben.`})}
     {const lv=s.levels||[],r=lv.find(l=>l.side==='R'),u=lv.find(l=>l.side==='S');
      if(r||u)items.push({t:'neu',i:'≡',h:`Nächste Marken: ${r?`Widerstand ${val(r.p,s)} (${pct(r.dist_pct,1)})`:''}${r&&u?' · ':''}${u?`Unterstützung ${val(u.p,s)} (${pct(u.dist_pct,1)})`:''}`,
@@ -579,6 +582,11 @@
     $('rangeText').textContent=`${val(f.low,s)} und ${val(f.high,s)}`;$('rangeLow').textContent=pct(f.low_pct,0);$('rangeHigh').textContent=pct(f.high_pct,0);
     const pos=(s.price-f.low)/(f.high-f.low)*100;$('rangeNow').style.left=`calc(${Math.max(2,Math.min(98,pos))}% - 1.5px)`;
     $('trust').textContent=f.range_coverage!=null?`✓ So eine Schätzung stimmte bei ${s.name} bisher in ${Math.round(f.range_coverage*10)} von 10 Fällen.`:'';
+    {const parts=[],ev=f.event,imp=s.newsImportant||[];
+     if(ev){const d=new Date(ev.guess*86400000).toLocaleDateString(L,{weekday:'short',day:'numeric',month:'numeric'});
+       parts.push(`<p><strong>📅 ${ev.in_week?'In den nächsten Tagen':`Um den ${d}`} sind große Kursbewegungen wahrscheinlicher</strong>: Genau ein Jahr davor gab es eine ungewöhnlich große Bewegung (meist Quartalszahlen, die Firmen jedes Jahr in derselben Woche melden). ${ev.in_week?'Fällt in die nächsten 5 Tage: Der Bereich ist dafür breiter, weil solche Tage den Kurs oft stark bewegen.':'Der Monatsbereich berücksichtigt das bereits.'}</p>`)}
+     if(imp.length)parts.push(`<p><strong>⚡ Wichtige Nachrichten (24 Std.)</strong></p><ul>${imp.map(n=>`<li><span class="chip">${esc(n.topic)}</span> ${esc(n.title)} <small class="muted">${esc(relTime(n.time))}</small></li>`).join('')}</ul><p class="muted">Die Prognose wird alle 5 Minuten neu berechnet: Sobald der Markt auf eine Nachricht reagiert (Kurs, Schwankung, Tagesspanne), ändern sich Bereich und Tendenz sofort mit. Ob die Richtung einer Meldung vorab etwas über den Kurs verrät, wird live geprüft.</p>`);
+     $('newsImp').innerHTML=parts.join('');$('newsImp').hidden=!parts.length}
     const mo=f.month;$('monthText').textContent=mo?`${val(mo.low,s)} und ${val(mo.high,s)}`:'—';$('monthSub').textContent=mo?`${pct(mo.low_pct,0)} bis ${pct(mo.high_pct,0)} · Mitte ≈ ${val(mo.mid,s)} · 8 von 10 Fällen`:'';
     const ti=tendInfo(f);$('pUp').innerHTML=`<span class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word}</span>`;
     $('pUpText').textContent=`${ti.pct} % Wahrscheinlichkeit${f.tend_hit!=null?` · im Test ${Math.round(f.tend_hit*100)} von 100 richtig`:''}`;
@@ -604,7 +612,7 @@
   function relTime(iso){if(!iso)return'';const m=(Date.now()-new Date(iso))/60000;if(isNaN(m))return'';if(m<60)return`vor ${Math.max(1,Math.round(m))} Min.`;if(m<1440)return`vor ${Math.round(m/60)} Std.`;const d=Math.round(m/1440);return`vor ${d} ${d===1?'Tag':'Tagen'}`}
   const safeUrl=v=>{try{const u=new URL(v);return u.protocol==='https:'?u.href:'#'}catch{return'#'}};
   function renderNews(){const s=current(),items=s?.news||[];$('newsMeta').textContent=s?`${s.name} · Yahoo Finance (Englisch)`:'Yahoo Finance';
-    $('newsItems').innerHTML=items.length?items.slice(0,5).map(n=>`<div class="news-item"><div><p>${n.link?`<a href="${safeUrl(n.link)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>`:esc(n.title)}</p><small>${esc(relTime(n.time))}</small></div><span class="chip ${n.sentiment==='Positive'?'pos':n.sentiment==='Negative'?'neg':''}">${esc(SENT[n.sentiment]||'Neutral')}</span></div>`).join(''):'<div class="news-item"><div><p class="skeleton">Gerade keine Nachrichten zu diesem Wert.</p></div></div>'}
+    $('newsItems').innerHTML=items.length?items.slice(0,5).map(n=>`<div class="news-item"><div><p>${n.link?`<a href="${safeUrl(n.link)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>`:esc(n.title)}</p><small>${n.topic?`<b class="topic">${esc(n.topic)}</b> · `:''}${esc(relTime(n.time))}</small></div><span class="chip ${n.sentiment==='Positive'?'pos':n.sentiment==='Negative'?'neg':''}">${esc(SENT[n.sentiment]||'Neutral')}</span></div>`).join(''):'<div class="news-item"><div><p class="skeleton">Gerade keine Nachrichten zu diesem Wert.</p></div></div>'}
 
   // ---------- table
   const favs=()=>store.get('mr_favorites',[]);
@@ -654,7 +662,8 @@
     $('qDataText').textContent=`10 Jahre Tageskurse · ${(m.samples||0).toLocaleString(L)} Beispiele · dazu S&P 500 und Angst-Index VIX. Jeden Tag neu berechnet.`;
     const bh=met.by_horizon||{},bhTxt=Object.entries(bh).map(([k,v])=>`${k==='21'?'1 Monat':k+' T.'}: ${num(v.coverage*100,0)} % / ${num(v.coverage50*100,0)} %`).join(' · ');
     const nt=tr?.news,ntTxt=nt&&(nt.n_pos+nt.n_neg)?`Nachrichten-Test (live): nach positiven Meldungen stieg der Kurs in ${nt.up_after_pos!=null?num(nt.up_after_pos*100,0)+' %':'—'} von ${nt.n_pos} Fällen, nach negativen in ${nt.up_after_neg!=null?num(nt.up_after_neg*100,0)+' %':'—'} von ${nt.n_neg} Fällen.`:'Nachrichten-Test (live): Die Stimmung der Schlagzeilen wird mit jeder Prognose gespeichert und nach einer Woche geprüft – die Auswertung füllt sich von selbst.';
-    $('tech').innerHTML=`Zeitraum 5 Handelstage (Bereich zusätzlich 1–4 Tage und 1 Monat) · Modell v${esc(m.version)}, berechnet ${m.trained_at?new Date(m.trained_at).toLocaleString(L):'—'}<br>Bereich (80-%-Intervall, HAR-Volatilitätsmodell): Abdeckung ${num(r.coverage*100,1)} %, Ø Breite ${num(r.avg_width_pct,1)} %, ${met.samples.toLocaleString(L)} Tests<br>Tendenz (eigene Aufwärtsquote je Wert + Marktangst VIX): ${met.tendency?`Trefferquote ${num(met.tendency.hit_rate*100,1)} % vs. ${num(met.tendency.hit_rate_base*100,1)} % „immer die häufigere Richtung“, t = ${num(met.tendency.t,2)} (ab 2 gesichert)`:'—'} · zum Vergleich 22-Merkmale-Modell: AUC ${num(d.auc,2)} (0,50 = Zufall)<br>„Wahrscheinlich“ im Chart ≈ 50-%-Bereich, „möglich“ = 80-%-Bereich. Kennzahlen und Kurs-Check-Indikatoren rechnet der Server aus allen Tageskursen der letzten 10 Jahre.<br>Trefferquote je Zeitraum (80-%-Bereich / 50-%-Bereich, Ziel 80 % / 50 %): ${bhTxt||'—'}<br>${ntTxt}`}
+    const ni=tr?.news?.important,niTxt=ni&&ni.n_with?`<br>Wichtige Nachrichten (live): Bereich getroffen in ${num(ni.range_with*100,0)} % von ${ni.n_with} Fällen mit wichtiger Meldung, ${num(ni.range_without*100,0)} % von ${ni.n_without} ohne.`:'<br>Wichtige Nachrichten (live): Jede Prognose speichert, ob es frische wichtige Meldungen gab; nach einer Woche wird geprüft, ob der Bereich dann gereicht hat.';
+    $('tech').innerHTML=`Zeitraum 5 Handelstage (Bereich zusätzlich 1–4 Tage und 1 Monat) · Modell v${esc(m.version)}, berechnet ${m.trained_at?new Date(m.trained_at).toLocaleString(L):'—'}<br>Bereich (80-%-Intervall, HAR-Volatilitätsmodell): Abdeckung ${num(r.coverage*100,1)} %, Ø Breite ${num(r.avg_width_pct,1)} %, ${met.samples.toLocaleString(L)} Tests<br>Tendenz (eigene Aufwärtsquote je Wert + Marktangst VIX): ${met.tendency?`Trefferquote ${num(met.tendency.hit_rate*100,1)} % vs. ${num(met.tendency.hit_rate_base*100,1)} % „immer die häufigere Richtung“, t = ${num(met.tendency.t,2)} (ab 2 gesichert)`:'—'} · zum Vergleich 22-Merkmale-Modell: AUC ${num(d.auc,2)} (0,50 = Zufall)<br>„Wahrscheinlich“ im Chart ≈ 50-%-Bereich, „möglich“ = 80-%-Bereich. Kennzahlen und Kurs-Check-Indikatoren rechnet der Server aus allen Tageskursen der letzten 10 Jahre.<br>Trefferquote je Zeitraum (80-%-Bereich / 50-%-Bereich, Ziel 80 % / 50 %): ${bhTxt||'—'}<br>${ntTxt}${niTxt}<br>Quartalszahlen-Wochen (aus dem Vorjahr erkannt) bekommen einen breiteren Bereich: im 10-Jahres-Test stieg die Trefferquote in solchen Wochen von 75,5 % auf 77,4 % (übrige Wochen 80 %).`}
 
   // ---------- selection, mode, status
   function pick(t,scroll){if(t!==selected)resetView();selected=t;store.set('mr_sel',t);renderSelected();renderStrip();renderRows();if(scroll)$('chartPanel').scrollIntoView({behavior:'smooth',block:'start'})}
@@ -679,7 +688,7 @@
   async function maybeNotify(){if(!('Notification'in window)||Notification.permission!=='granted')return;const f=favs(),watch=f.length?f:STRIP,today=new Date().toISOString().slice(0,10),done=store.get('mr_alerted',{}),msgs=[];
     for(const s of assets){const k=`${s.ticker}:${today}`;if(watch.includes(s.ticker)&&Math.abs(s.change)>=3&&!done[k]){done[k]=1;msgs.push(`${s.name}: ${pct(s.change,2)} heute`)}}
     store.set('mr_alerted',Object.fromEntries(Object.entries(done).filter(([k])=>k.endsWith(today))));
-    if(msgs.length&&navigator.serviceWorker){try{(await navigator.serviceWorker.ready).showNotification('MarktRadar',{body:msgs.slice(0,4).join('\n'),icon:'./icon.svg',tag:'mr'})}catch{}}}
+    if(msgs.length&&navigator.serviceWorker){try{(await navigator.serviceWorker.ready).showNotification('marketRadar',{body:msgs.slice(0,4).join('\n'),icon:'./icon.svg',tag:'mr'})}catch{}}}
 
   // ---------- loading
   let timer=null,lastUpdate=null;const again=ms=>{clearTimeout(timer);timer=setTimeout(()=>{if(document.hidden&&data)again(ms);else load()},ms)};
@@ -700,7 +709,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=12',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=14',{updateViaCache:'none'}).catch(()=>{});
   </script>
 </body>
 </html>

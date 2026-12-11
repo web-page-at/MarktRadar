@@ -1,4 +1,4 @@
-"""MarktRadar server: Yahoo Finance data, background refresh, forecasts and live track record.
+"""marketRadar server: Yahoo Finance data, background refresh, forecasts and live track record.
 
 Python standard library only. Run `python server.py` (add `--open` to open the browser).
 """
@@ -124,6 +124,32 @@ _PHRASES = {
 _NEGATORS = {"not", "no", "never", "without", "fails", "failed", "despite", "nicht", "kein", "keine"}
 
 
+# Important news: topics that typically move a price strongly (checked in this order).
+_IMPORTANT = [
+    ("Quartalszahlen", ("earnings", "quarterly results", "results beat", "results miss", "eps ", "revenue miss", "revenue beat",
+                        "guidance", "raises outlook", "cuts outlook", "lowers outlook", "quartalszahlen")),
+    ("Technik", ("quantum", "post-quantum", "network upgrade", "hard fork", "mainnet", "firedancer", "alpenglow",
+                         "protocol upgrade", "upgrade goes live", "testnet", "staking")),
+    ("Zulassung", ("fda", "etf", "approval", "approved", "approves", "clearance", "zulassung")),
+    ("Übernahme", ("acquire", "acquisition", "merger", "takeover", "buyout", "to buy ", "übernahme", "fusion")),
+    ("Recht/Behörden", ("sec ", "lawsuit", "sued", "probe", "investigation", "antitrust", "fined", "settlement", "sanction",
+                        "regulator", "regulation", "ban ", "klage", "behörde")),
+    ("Sicherheit/Ausfall", ("hack", "exploit", "breach", "outage", "halted", "attack", "stolen", "recall", "ausfall")),
+    ("Notenbank/Wirtschaft", ("fed ", "federal reserve", "ecb", "rate cut", "rate hike", "interest rate", "inflation", "cpi ",
+                              "tariff", "recession", "jobs report", "ezb", "zins")),
+    ("Analysten", ("upgrade", "downgrade", "price target", "initiates coverage", "outperform", "underperform", "kursziel")),
+    ("Management", ("ceo ", "resigns", "steps down", "appoints", "chief executive")),
+    ("Insolvenz", ("bankruptcy", "chapter 11", "default", "insolvenz")),
+]
+
+
+def importance(title: str) -> str | None:
+    text = f" {title.lower()} "
+    if "price prediction" in text or "prediction:" in text:
+        return None
+    return next((name for name, words in _IMPORTANT if any(w in text for w in words)), None)
+
+
 def sentiment(title: str) -> tuple[str, float]:
     text = title.lower()
     score = 0.0
@@ -162,8 +188,11 @@ def init_db() -> None:
             created TEXT, target_day TEXT, actual REAL, up INTEGER, in_range INTEGER, evaluated TEXT,
             PRIMARY KEY(ticker, asof))""")
         con.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT, updated TEXT)")
-        if "news_tone" not in {r[1] for r in con.execute("PRAGMA table_info(forecasts)")}:
+        cols = {r[1] for r in con.execute("PRAGMA table_info(forecasts)")}
+        if "news_tone" not in cols:
             con.execute("ALTER TABLE forecasts ADD COLUMN news_tone REAL")
+        if "news_important" not in cols:
+            con.execute("ALTER TABLE forecasts ADD COLUMN news_important INTEGER")
 
 
 def kv_get(key: str):
@@ -260,7 +289,8 @@ def fetch_news(ticker: str) -> list[dict]:
         except Exception:
             when = ""
         label, score = sentiment(title)
-        out.append({"title": title, "link": link, "time": when, "source": "Yahoo Finance", "sentiment": label, "score": score})
+        out.append({"title": title, "link": link, "time": when, "source": "Yahoo Finance", "sentiment": label, "score": score,
+                    "topic": importance(title)})
     out.sort(key=lambda n: n["time"], reverse=True)
     out = out[:8]
     with db() as con:
@@ -388,11 +418,13 @@ def record_forecasts(stocks: list[dict], universe: dict, open_by_ticker: dict[st
             if not fc or not series:
                 continue
             asof = day_str(series["day"][-1])
-            con.execute("""INSERT INTO forecasts(ticker,asof,price,p_up,low,high,horizon,version,created,news_tone) VALUES(?,?,?,?,?,?,?,?,?,?)
+            con.execute("""INSERT INTO forecasts(ticker,asof,price,p_up,low,high,horizon,version,created,news_tone,news_important) VALUES(?,?,?,?,?,?,?,?,?,?,?)
                            ON CONFLICT(ticker,asof) DO UPDATE SET price=excluded.price,p_up=excluded.p_up,low=excluded.low,
-                           high=excluded.high,created=excluded.created,version=excluded.version,news_tone=excluded.news_tone
+                           high=excluded.high,created=excluded.created,version=excluded.version,news_tone=excluded.news_tone,
+                           news_important=max(coalesce(forecasts.news_important,0),excluded.news_important)
                            WHERE forecasts.evaluated IS NULL""",
-                        (s["ticker"], asof, s["price"], fc["p_up"], fc["low"], fc["high"], fc["horizon"], model.MODEL_VERSION, now_iso(), s.get("newsTone")))
+                        (s["ticker"], asof, s["price"], fc["p_up"], fc["low"], fc["high"], fc["horizon"], model.MODEL_VERSION, now_iso(),
+                         s.get("newsTone"), len(s.get("newsImportant") or [])))
         # Every run checks all saved forecasts against the final closes, so a score is corrected
         # when Yahoo revises a close, and a forecast scored too early is opened again.
         days_by: dict[str, list[str]] = {}
@@ -450,6 +482,10 @@ def track_record() -> dict:
     news = {"n_pos": len(pos), "n_neg": len(neg), "n_neutral": len(toned) - len(pos) - len(neg),
             "up_after_pos": round(sum(pos) / len(pos), 3) if pos else None,
             "up_after_neg": round(sum(neg) / len(neg), 3) if neg else None}
+    imp = [r for r in rows if "news_important" in keys and r["news_important"] is not None]
+    news["important"] = {"n_with": sum(1 for r in imp if r["news_important"] > 0), "n_without": sum(1 for r in imp if r["news_important"] == 0),
+                         "range_with": round(sum(r["in_range"] for r in imp if r["news_important"] > 0) / max(1, sum(1 for r in imp if r["news_important"] > 0)), 3),
+                         "range_without": round(sum(r["in_range"] for r in imp if r["news_important"] == 0) / max(1, sum(1 for r in imp if r["news_important"] == 0)), 3)}
     return {"overall": summarise(rows), "pending": open_count, "news": news,
             "by_ticker": {t: summarise(v) for t, v in by.items()}}
 
@@ -665,6 +701,9 @@ def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, ne
     change = (price / prev - 1) * 100 if prev else 0.0
     fc = model.forecast(state, ticker, daily, spy, vix, price, vix3m, meta_info["cat"]) if state else None
     rated = [n["score"] for n in news[:8]]
+    now_ts = datetime.now(timezone.utc)
+    fresh = [n for n in news if n.get("topic") and n.get("time")
+             and (now_ts - datetime.fromisoformat(n["time"])).total_seconds() < 86400]
     year = daily["rc"][-252:]
     session = market_session(imeta) if imeta else {"open": False, "start": None, "end": None}
     levels = price_levels(daily, price)
@@ -675,7 +714,8 @@ def build_stock(ticker: str, daily: dict, intraday: tuple[dict, dict] | None, ne
         "ticker": ticker, **meta_info, "at": now_iso(), "price": round(price, 5 if price < 20 else 2), "prevClose": round(float(prev), 5 if price < 20 else 2), "change": round(change, 3), "dayHigh": imeta.get("regularMarketDayHigh"), "dayLow": imeta.get("regularMarketDayLow"),
         "yearHigh": float(f"{max(year):.6g}"), "yearLow": float(f"{min(year):.6g}"), "marketTime": imeta.get("regularMarketTime"),
         "open": session["open"], "sessionStart": session["start"], "sessionEnd": session["end"],
-        "forecast": fc, "news": news[:5], "newsTone": round(sum(rated) / len(rated), 2) if rated else None,
+        "forecast": fc, "news": news[:6], "newsTone": round(sum(rated) / len(rated), 2) if rated else None,
+        "newsImportant": [{"topic": n["topic"], "title": n["title"], "time": n["time"]} for n in fresh[:3]],
         "an": an, "levels": levels, "chart": chart_series(daily, iseries),
     }
 
@@ -863,7 +903,7 @@ def main() -> None:
     port = int(os.environ.get("PORT", "8000"))
     server = ThreadingHTTPServer((host, port), Handler)
     url = f"http://localhost:{port}"
-    print(f"MarktRadar is running at {url}" + (f" (listening on {host})" if host != "127.0.0.1" else ""))
+    print(f"marketRadar is running at {url}" + (f" (listening on {host})" if host != "127.0.0.1" else ""))
     print("Data refreshes every 5 minutes in the background. Press Ctrl+C to stop.")
     if "--open" in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

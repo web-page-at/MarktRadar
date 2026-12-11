@@ -1,4 +1,4 @@
-# Builds MarktRadar as a static site and publishes it on GitHub Pages.
+# Builds marketRadar as a static site and publishes it on GitHub Pages.
 #
 # GitHub's own timer ("schedule") is unreliable: it often skips runs for hours.
 # So every run starts the next one itself when it is done (a self-renewing chain):
@@ -6,7 +6,7 @@
 #   - about every 20 minutes otherwise (crypto trades 24/7)
 # The schedule below only restarts the chain if it ever breaks.
 # Model and saved forecasts are kept as JSON on the `data` branch.
-name: Update MarktRadar
+name: Update marketRadar
 
 on:
   schedule:
