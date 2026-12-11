@@ -104,7 +104,7 @@
     .fib{fill:none;stroke:var(--fibc);stroke-width:1;stroke-dasharray:4 3;opacity:.75}.fib.key{stroke-width:1.6;opacity:1;stroke-dasharray:none}.fib.edge{stroke-width:1.3;opacity:.9;stroke-dasharray:none}.fiblab{color:var(--fibc);font-weight:600}
     .fibband{fill:var(--fibc);opacity:.05}.fibband.alt{opacity:.11}.fibdiag{fill:none;stroke:var(--fibc);stroke-width:1.4;stroke-dasharray:2 4;opacity:.9}.fibp{fill:var(--fibc);stroke:var(--panel);stroke-width:1.5}
     .inl{position:absolute;transform:translate(4px,-50%);font-size:10px;font-weight:700;pointer-events:none;white-space:nowrap;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--panel) 88%,transparent);line-height:1.35}
-    .inl.s50{color:var(--blue)}.inl.s200{color:var(--violet)}.inl.bb{color:var(--muted);font-weight:600}.inl.fibt{color:var(--fibc);font-weight:600}.inl.fibt.key{font-weight:800}.inl.rt{transform:translate(calc(-100% - 4px),-50%)}.inl.fibt.name{font-size:10.5px;font-weight:800;border:1px solid color-mix(in srgb,var(--fibc) 40%,transparent)}
+    .inl.s50{color:var(--blue)}.inl.s200{color:var(--violet)}.inl.bb{color:var(--muted);font-weight:600}.inl.fibt{color:var(--fibc);font-weight:600}.inl.fibt.kf{font-weight:800}.inl.rt{transform:translate(calc(-100% - 4px),-50%)}.inl.fibt.name{font-size:10.5px;font-weight:800;border:1px solid color-mix(in srgb,var(--fibc) 40%,transparent)}
     .inl.exp{transform:translate(-50%,-50%);font-size:10.5px;font-weight:800}.inl.exp.up{color:var(--green-ink)}.inl.exp.down{color:var(--red-ink)}
     .inl.tlt{transform:translate(-50%,-50%);font-size:10.5px}.inl.tlt.up{color:var(--green-ink)}.inl.tlt.down{color:var(--red-ink)}
     .key.r{height:0;width:14px;background:none;border-top:2px dashed var(--red);margin-left:8px}.key.s{height:0;width:14px;background:none;border-top:2px dashed var(--green);margin-left:8px}
@@ -135,6 +135,10 @@
     .rlabels{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
     .trust{display:block;color:var(--ink-2);font-size:12.5px;margin-top:10px}
     .linkbtn{border:0;background:none;color:var(--blue);font-size:12.5px;font-weight:700;padding:8px 0 0}
+    .ladder{margin:10px 0;border:1px solid var(--line);border-radius:12px;padding:10px 12px}.lad-h{font-size:12.5px;font-weight:700;margin-bottom:6px}
+    .lad-r{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(50px,1fr) 38px;gap:8px;align-items:center;font-size:12.5px;padding:3px 0}.lad-r span{line-height:1.3}.lad-r small{color:var(--muted)}
+    .lad-r i{height:8px;border-radius:5px;background:var(--panel-2);overflow:hidden;display:block}.lad-r i b{display:block;height:100%;border-radius:5px}.lad-r.up i b{background:var(--green)}.lad-r.down i b{background:var(--red)}
+    .lad-r em{font-style:normal;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}.lad-n{display:block;color:var(--muted);font-size:11px;margin-top:5px}
     .cells{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     .cell{border:1px solid var(--line);border-radius:12px;padding:11px 12px}
     .cell span{display:block;color:var(--muted);font-size:12px}.cell b{display:block;font-size:18px;font-weight:800;margin-top:3px}.cell small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px}
@@ -284,6 +288,7 @@
           </div>
           <div class="livefc"><div class="lf-head"><b>Prognose live <span class="live-tag"><i></i>alle 5 Min.</span></b><small id="lfTime">—</small></div>
             <div class="lf-delta" id="lfDelta">—</div><div class="lf-chart" id="lfChart"></div><small class="lf-note" id="lfNote"></small></div>
+          <div class="ladder" id="ladder"></div>
           <div class="cells">
             <div class="cell"><span>Tendenz nächste Woche</span><b id="pUp">—</b><small id="pUpText">—</small></div>
             <div class="cell"><span>Schwankung</span><b id="risk">—</b><small id="riskText">—</small></div>
@@ -414,7 +419,7 @@
 
 
   // ---------- price levels, trend lines, Fibonacci
-  const OVDEF={s50:true,s200:true,bb:false,lv:true,tl:true,fib:false};
+  const OVDEF={s50:false,s200:true,bb:false,lv:true,tl:true,fib:false};
   const ovOn=k=>ov[k]??OVDEF[k];
   const LVTAG={'52w-high':'52-Wochen-Hoch','52w-low':'52-Wochen-Tief','10d-high':'Hoch der letzten Tage','10d-low':'Tief der letzten Tage'};
   // Simple mode: the nearest resistance and support. Expert mode: all levels (switchable).
@@ -501,30 +506,40 @@
     const tagAt=(a,f,c,t,above)=>{const i=Math.round(last*f);for(let k=i;k<=last;k++)if(a[k]!=null)return tag(k,a[k],c,t,above)};
     if(ovs.s50)tagAt(ovs.s50,.55,'inl s50','Ø 50 Tage',true);
     if(ovs.s200)tagAt(ovs.s200,.72,'inl s200','Ø 200 Tage',false);
-    if(ovs.bbU){tagAt(ovs.bbU,.3,'inl bb','Bollinger oben',true);tagAt(ovs.bbL,.3,'inl bb','Bollinger unten',false)}
-    if(mode==='expert'&&ovOn('fib')&&last>=10){const fb=fibLevels(vals),a=Math.min(fb.hi,fb.lo),b=Math.max(fb.hi,fb.lo),x0=X(a);
-      if(b-a>=3){const L=fb.lv;
-        for(let k=0;k<L.length-1;k++){const y1=Y(L[k].v),y2=Y(L[k+1].v);svgLv+=`<rect class="fibband${k%2?' alt':''}" x="${x0.toFixed(1)}" y="${Math.min(y1,y2).toFixed(1)}" width="${(xEnd-x0).toFixed(1)}" height="${Math.abs(y2-y1).toFixed(1)}"/>`}
-        L.forEach(f=>{const y=Y(f.v).toFixed(1);svgLv+=`<path class="fib${f.r===0||f.r===100?' edge':''}${f.r===61.8||f.r===38.2?' key':''}" vector-effect="non-scaling-stroke" d="M${x0.toFixed(1)} ${y}H${xEnd.toFixed(1)}"/>`});
+    if(ovs.bbU)tagAt(ovs.bbU,.3,'inl bb','Bollinger-Band',true);
+    const fibOn=mode==='expert'&&ovOn('fib')&&last>=10;
+    if(fibOn){const fb=fibLevels(vals),a=Math.min(fb.hi,fb.lo),b=Math.max(fb.hi,fb.lo),x0=X(a);
+      if(b-a>=3){const at=r=>fb.lv.find(f=>f.r===r).v,k1=Y(at(38.2)),k2=Y(at(61.8));
+        // only the core zone (38,2-61,8 %) is shaded; 0/100 % are the marked high and low
+        svgLv+=`<rect class="fibband" x="${x0.toFixed(1)}" y="${Math.min(k1,k2).toFixed(1)}" width="${(lx-x0).toFixed(1)}" height="${Math.abs(k2-k1).toFixed(1)}"/>`;
+        [38.2,50,61.8].forEach(r=>{const y=Y(at(r)).toFixed(1);svgLv+=`<path class="fib${r===50?'':' key'}" vector-effect="non-scaling-stroke" d="M${x0.toFixed(1)} ${y}H${lx.toFixed(1)}"/>`});
         svgLv+=`<path class="fibdiag" vector-effect="non-scaling-stroke" d="M${X(fb.hi).toFixed(1)} ${Y(fb.H).toFixed(1)}L${X(fb.lo).toFixed(1)} ${Y(fb.Lo).toFixed(1)}"/><circle class="fibp" cx="${X(fb.hi).toFixed(1)}" cy="${Y(fb.H).toFixed(1)}" r="3.5"/><circle class="fibp" cx="${X(fb.lo).toFixed(1)}" cy="${Y(fb.Lo).toFixed(1)}" r="3.5"/>`;
-        // level tags at the start of the drawing, spread so they never overlap
-        const fl=L.map(f=>({y:Y(f.v),t:`${num(f.r,f.r%1?1:0)} %${f.r===0?(fb.down?' (Tief)':' (Hoch)'):f.r===100?(fb.down?' (Hoch)':' (Tief)'):''} · ${val(f.v,s)}`,key:f.r===61.8||f.r===38.2})).sort((p,q)=>p.y-q.y);
+        const side=x=>x>w*.6?' rt':'';inl.push({x:X(fb.hi),y:Y(fb.H)-11,c:'inl fibt'+side(X(fb.hi)),t:`Hoch ${val(fb.H,s)}`},{x:X(fb.lo),y:Y(fb.Lo)+11,c:'inl fibt'+side(X(fb.lo)),t:`Tief ${val(fb.Lo,s)}`});
+        const fl=[38.2,50,61.8].map(r=>({y:Y(at(r)),t:`${r===38.2?'Fib ':''}${num(r,r%1?1:0)} % · ${val(at(r),s)}`,key:r!==50})).sort((p,q)=>p.y-q.y);
         for(let k=1;k<fl.length;k++)if(fl[k].y-fl[k-1].y<13)fl[k].y=fl[k-1].y+13;
-        fl.forEach(f=>inl.push({x:x0,y:f.y,c:`inl fibt${f.key?' key':''}`,t:f.t}));
-        {const top=fl[0].y-14,bot=fl[fl.length-1].y+14;const rt=x0>w*.45;inl.push({x:rt?xEnd:x0,y:top>6?top:bot,c:`inl fibt name${rt?' rt':''}`,t:fb.down?'Fibonacci: Erholung vom Rückgang':'Fibonacci: Rücksetzer vom Anstieg'})}}}
-    for(const l of lvShow){if(!inView(l.p))continue;const y=Y(l.p).toFixed(1),r=l.side==='R';
+        const rt=x0>w*.45;fl.forEach(f=>inl.push({x:rt?lx:x0,y:f.y,c:`inl fibt${f.key?' kf':''}${rt?' rt':''}`,t:f.t}))}}
+    for(const l of (fibOn?lvShow.filter(l=>l.near):lvShow)){if(!inView(l.p))continue;const y=Y(l.p).toFixed(1),r=l.side==='R';
       svgLv+=`<path class="lv ${r?'r':'s'}${l.touches>=3||l.tag==='52w-high'||l.tag==='52w-low'?' strong':''}" vector-effect="non-scaling-stroke" d="M0 ${y}H${xEnd.toFixed(1)}"/>`;
       labs.push({y:Y(l.p),c:`lvlab ${r?'r':'s'}`,t:`${r?'Widerstand':'Unterstützung'} ${val(l.p,s)}`})}
-    if(mode==='expert'&&ovOn('tl')&&pts.length>=20){for(const tl of trendLines(vals)){const y1=tl.v1+tl.slope*(last-tl.i1);
+    if(mode==='expert'&&ovOn('tl')&&pts.length>=20){for(const tl of trendLines(vals)){if(fibOn&&tl.broken)continue;const y1=tl.v1+tl.slope*(last-tl.i1);
       const nEnd=fc?n:last,yE=tl.v1+tl.slope*(nEnd-tl.i1),cl=`tl ${tl.up?'up':'down'}${tl.broken?' broken':''}`;
       svgLv+=`<path class="${cl}" vector-effect="non-scaling-stroke" d="M${X(tl.i1).toFixed(1)} ${Y(tl.v1).toFixed(1)}L${X(last).toFixed(1)} ${Y(y1).toFixed(1)}"/>`;
       if(nEnd>last&&yE>min&&yE<max)svgLv+=`<path class="${cl} ahead" vector-effect="non-scaling-stroke" d="M${X(last).toFixed(1)} ${Y(y1).toFixed(1)}L${X(nEnd).toFixed(1)} ${Y(yE).toFixed(1)}"/>`;
       svgLv+=`<circle class="tlp ${tl.up?'up':'down'}" cx="${X(tl.i1).toFixed(1)}" cy="${Y(tl.v1).toFixed(1)}" r="3.5"/><circle class="tlp ${tl.up?'up':'down'}" cx="${X(tl.i2).toFixed(1)}" cy="${Y(tl.v2).toFixed(1)}" r="3.5"/>`;
-      {const im=Math.round((tl.i1+tl.i2)/2);tag(im,tl.v1+tl.slope*(im-tl.i1),`inl tlt ${tl.up?'up':'down'}`,`${tl.up?'Aufwärtstrend':'Abwärtstrend'}${tl.broken?' – gebrochen':''}`,!tl.up)}
-      if(inView(y1))labs.push({y:Y(y1),c:`tllab ${tl.up?'up':'down'}`,t:`${tl.up?'Aufwärtstrend':'Abwärtstrend'}${tl.broken?' (gebrochen)':''} ${val(y1,s)}`})}}
+      {const im=Math.round((tl.i1+tl.i2)/2);tag(im,tl.v1+tl.slope*(im-tl.i1),`inl tlt ${tl.up?'up':'down'}`,`${tl.up?'Aufwärtstrend':'Abwärtstrend'}${tl.broken?' – gebrochen':''}`,!tl.up)}}}
     // spread the labels so they never overlap (at least 15 px apart), then place them at the today line
     labs.sort((a,b)=>a.y-b.y);for(let i=1;i<labs.length;i++)if(labs[i].y-labs[i-1].y<15)labs[i].y=labs[i-1].y+15;
     {const over=labs.length?labs[labs.length-1].y-(h-4):0;if(over>0)labs.forEach(l=>l.y-=over)}
+    // keep the chart readable: a name tag that would cover another label is moved a little or left out
+    {const el=$('chart'),sx=(el.clientWidth||w)/w,sy=(el.clientHeight||h)/h,tw=t=>String(t).replace(/<[^>]+>/g,'').length*5.9+8,boxes=[];
+     const hit=b=>boxes.some(o=>b.x1<o.x2&&b.x2>o.x1&&b.y1<o.y2&&b.y2>o.y1),box=(x1,x2,y)=>({x1,x2,y1:y*sy-7,y2:y*sy+7});
+     labs.forEach(l=>boxes.push(box(lx*sx-tw(l.t),lx*sx,l.y)));
+     if(fut.length){const e=fut[fut.length-1];[e.high,e.mid,e.low].forEach(v=>boxes.push(box(X(n)*sx-95,X(n)*sx+2,Y(v))));
+       const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)];boxes.push(box(X(last+fm.k)*sx-55,X(last+fm.k)*sx+55,Y(fm.mid)-12))}
+     const pri=l=>/\bkf\b/.test(l.c)?3:/fibt|tlt/.test(l.c)?2:1,place=(l,y)=>{const wd=tw(l.t),x=l.x*sx,c=/tlt|name/.test(l.c)&&!/rt/.test(l.c)&&/tlt/.test(l.c);
+       const x1=c?x-wd/2:/\brt\b/.test(l.c)?x-4-wd:x+4;return box(x1,x1+wd,y)};
+     const kept=[];[...inl].sort((p,q)=>pri(q)-pri(p)).forEach(l=>{for(const dy of[0,-12,12]){const y=l.y+dy;if(y<6||y>h-6)continue;const b=place(l,y);if(!hit(b)){boxes.push(b);kept.push({...l,y});return}}});
+     inl.length=0;inl.push(...kept)}
     lvLab=labs.map(l=>`<span class="${l.c}" style="top:${(l.y/h*100).toFixed(1)}%;right:${lpct}%">${l.t}</span>`).join('')
       +inl.filter(l=>l.y>4&&l.y<h-4).map(l=>`<span class="${l.c}" style="top:${(l.y/h*100).toFixed(1)}%;left:${(l.x/w*100).toFixed(1)}%">${l.t}</span>`).join('');
     let extra='',labels='';
@@ -532,8 +547,8 @@
       const poly=(a,b)=>`M${st} L${fut.map(f=>xy(f.k,f[a])).join(' L')} L${[...fut].reverse().map(f=>xy(f.k,f[b])).join(' L')} Z`;
       extra=`<path class="today-line" vector-effect="non-scaling-stroke" d="M${lastX} 0V${h}"/><path class="band" d="${poly('high','low')}"/><path class="band50" d="${poly('high50','low50')}"/><polyline class="mid" vector-effect="non-scaling-stroke" points="${st} ${fut.map(f=>xy(f.k,f.mid)).join(' ')}"/>`;
       const e=fut[fut.length-1],lab=(v,c,t)=>`<span class="fc-label ${c}" style="top:${(Y(v)/h*100).toFixed(1)}%">${t} ${val(v,s)}</span>`;
-      let expTag='';{const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)],ti=tendInfo(fc);
-       expTag=`<span class="inl exp ${ti.up?'up':'down'}" style="top:${((Y(fm.mid)-12)/h*100).toFixed(1)}%;left:${(X(last+fm.k)/w*100).toFixed(1)}%">erwartet ${ti.arrow} ${ti.word}</span>`}
+      let expTag='';if((X(n)-X(last))*(($('chart').clientWidth||w)/w)>150){const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)],ti=tendInfo(fc);
+       expTag=`<span class="inl exp ${ti.even?'':ti.up?'up':'down'}" style="top:${((Y(fm.mid)-12)/h*100).toFixed(1)}%;left:${(X(last+fm.k)/w*100).toFixed(1)}%">${ti.even?'erwartet ↔ seitwärts':`erwartet ${ti.arrow} ${ti.word}`}</span>`}
       labels=expTag+lab(e.high,'hi','▲')+lab(e.mid,'mid','≈')+lab(e.low,'lo','▼')+`<span class="fc-today" style="left:${(lastX/w*100).toFixed(1)}%">jetzt</span>`;
       if(range==='PROG')$('fcDays').innerHTML=fut.map(f=>`<div class="fc-day"><span>${dayName(f.t)}</span><b class="num">≈ ${val(f.mid,s)}</b><small class="num">${val(f.low50,s)} – ${val(f.high50,s)}</small></div>`).join('')}
     const gy=[.15,.4,.65,.9].map(f=>10+f*(h-26)),ylabs=gy.map(y=>`<span class="ylab" style="top:${(y/h*100).toFixed(1)}%">${val(min+(h-10-y)/(h-26)*(max-min),s)}</span>`).join('');
@@ -545,7 +560,7 @@
     $('xlabels').innerHTML=xl.map(([i,t],k)=>`<span style="left:${(X(i)/w*100).toFixed(2)}%" class="${k===0?'first':k===xl.length-1?'lastl':''}">${t}</span>`).join('');
     const ch=(vals[last]/vals[0]-1)*100,longDate=t=>new Date(t*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'numeric'});
     if(off>0)$('period').innerHTML=`${longDate(pts[0][0])} – ${longDate(pts[last][0])}: <b class="${cls(ch)}">${pct(ch)}</b>`;
-    else if(range==='PROG'){const ti=tendInfo(fc);$('period').innerHTML=`Tendenz: <b class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word} (${ti.pct} %)</b> · Mitte ≈ ${val(fc.mid,s)}`}
+    else if(range==='PROG'){const ti=tendInfo(fc);$('period').innerHTML=ti.even?`Richtung: <b>↔ offen</b> (${Math.round(fc.p_up*100)} : ${100-Math.round(fc.p_up*100)}) · Mitte ≈ ${val(fc.mid,s)}`:`Tendenz: <b class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word} (${ti.pct} %)</b> · Mitte ≈ ${val(fc.mid,s)}`}
     else if(range==='1T')$('period').innerHTML=`<b class="${cls(s.change)}">${pct(s.change)}</b> ${dayWord(s)}`;
     else $('period').innerHTML=`<b class="${cls(ch)}">${pct(ch)}</b> ${view.win!=null&&daily?`in ${Math.round(span)} Tagen`:RANGE_WORD[range]}`;
     $('legend').innerHTML=fc?'<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10) <i class="key d"></i>Mitte'+(lvShow.length?' <i class="key r"></i>Widerstand <i class="key s"></i>Unterstützung':''):off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
@@ -583,8 +598,14 @@
   document.querySelectorAll('[data-ov]').forEach(c=>{c.checked=ovOn(c.dataset.ov);c.onchange=()=>{ov[c.dataset.ov]=c.checked;store.set('mr_ov',ov);if(c.checked&&['s50','s200','bb'].includes(c.dataset.ov)&&!DAILY.includes(range))setRange('1J');else renderChart()}});
 
   // Tendency: the direction with the higher probability; strength from the distance to 50 %.
-  function tendInfo(f){const p=f.p_up,up=p>=.5,d=Math.abs(p-.5);return{up,p,arrow:up?'↗':'↘',pct:Math.round((up?p:1-p)*100),
-    word:d<.03?(up?'kaum steigend':'kaum fallend'):d<.07?(up?'leicht steigend':'leicht fallend'):(up?'steigend':'fallend')}}
+  function tendInfo(f){const p=f.p_up,up=p>=.5,d=Math.abs(p-.5),even=d<.03;return{up,p,even,arrow:even?'↔':up?'↗':'↘',pct:Math.round((up?p:1-p)*100),
+    word:even?'offen':d<.07?(up?'leicht steigend':'leicht fallend'):(up?'steigend':'fallend')}}
+  // chance that the price ends above x after 5 trading days, from the forecast quantiles (log-linear between them, normal tails)
+  function chanceAbove(f,x){const q=[[f.low,.1],[f.low50,.25],[f.mid,.5],[f.high50,.75],[f.high,.9]].map(([v,p])=>[Math.log(v),p]),lx=Math.log(x);
+    const sd=(q[4][0]-q[0][0])/2.5631||1e-6,Phi=z=>.5*(1+Math.tanh(.7978845608*(z+.044715*z*z*z)));let below;
+    if(lx<=q[0][0])below=Math.min(.1,Phi((lx-q[2][0])/sd));else if(lx>=q[4][0])below=Math.max(.9,Phi((lx-q[2][0])/sd));
+    else for(let i=0;i<4;i++)if(lx<=q[i+1][0]){below=q[i][1]+(q[i+1][1]-q[i][1])*(lx-q[i][0])/((q[i+1][0]-q[i][0])||1e-9);break}
+    return 1-below}
 
   // ---------- live forecast: what changed with the latest recalculation, and the last 48 hours
   const liveCache={};
@@ -617,10 +638,26 @@
      if(imp.length)parts.push(`<p><strong>⚡ Wichtige Nachrichten (24 Std.)</strong></p><ul>${imp.map(n=>`<li><span class="chip">${esc(n.topic)}</span> ${esc(n.title)} <small class="muted">${esc(relTime(n.time))}</small></li>`).join('')}</ul><p class="muted">Die Prognose wird alle 5 Minuten neu berechnet: Sobald der Markt auf eine Nachricht reagiert (Kurs, Schwankung, Tagesspanne), ändern sich Bereich und Tendenz sofort mit. Ob die Richtung einer Meldung vorab etwas über den Kurs verrät, wird live geprüft.</p>`);
      $('newsImp').innerHTML=parts.join('');$('newsImp').hidden=!parts.length}
     const mo=f.month;$('monthText').textContent=mo?`${val(mo.low,s)} und ${val(mo.high,s)}`:'—';$('monthSub').textContent=mo?`${pct(mo.low_pct,0)} bis ${pct(mo.high_pct,0)} · Mitte ≈ ${val(mo.mid,s)} · 8 von 10 Fällen`:'';
-    const ti=tendInfo(f);$('pUp').innerHTML=`<span class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word}</span>`;
-    $('pUpText').textContent=`${ti.pct} % Wahrscheinlichkeit${f.tend_hit!=null?` · im Test ${Math.round(f.tend_hit*100)} von 100 richtig`:''}`;
+    const ti=tendInfo(f);$('pUp').innerHTML=ti.even?'↔ offen':`<span class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word}</span>`;
+    $('pUpText').textContent=ti.even?`${Math.round(f.p_up*100)} % höher, ${100-Math.round(f.p_up*100)} % tiefer – praktisch ein Münzwurf. Aussagekräftig ist hier der Bereich.`:`${ti.pct} % Wahrscheinlichkeit${f.tend_hit!=null?` · im Test ${Math.round(f.tend_hit*100)} von 100 richtig`:''}`;
+    renderLadder(s,f);
     $('dirNote').textContent=`Tendenz aus der bisherigen Aufwärtsquote von ${s.name} (${Math.round(f.base_rate*100)} %) und der aktuellen Marktangst (VIX ${f.vix!=null?num(f.vix,1):'—'}${f.tend_shift?`, ${f.tend_shift>0?'+':'−'}${num(Math.abs(f.tend_shift)*100,1)} Punkte`:''}). Neu berechnet bei jedem Update (etwa alle 5 Min.). Ein schwaches Signal – keine Gewissheit.`;
     $('risk').textContent=RISK[f.risk]||f.risk;$('riskText').textContent=`meist ± ${num(f.vol_5d_pct,1)} % pro Woche`}
+  // "Wo steht der Kurs in 5 Handelstagen?" - concrete prices with their chance
+  function renderLadder(s,f){const P=s.price,step=Math.max(1,Math.round(f.vol_5d_pct)),lv=s.levels||[],R=lv.find(l=>l.side==='R'),S=lv.find(l=>l.side==='S');
+    const rows=[];const add=(x,up,t,p)=>rows.push({x,up,t,p:p??(up?chanceAbove(f,x):1-chanceAbove(f,x))});
+    add(P*(1+step*2/100),true,`über ${val(P*(1+step*2/100),s)} <small>(+${step*2} %)</small>`);
+    if(R&&R.dist_pct<step*2&&R.dist_pct>0)add(R.p,true,`über Widerstand ${val(R.p,s)} <small>(+${num(R.dist_pct,1)} %)</small>`,R.chance5);
+    add(P*(1+step/100),true,`über ${val(P*(1+step/100),s)} <small>(+${step} %)</small>`);
+    add(P,true,`höher als jetzt <small>(${val(P,s)})</small>`,f.p_up);
+    add(P,false,`tiefer als jetzt`,1-f.p_up);
+    add(P*(1-step/100),false,`unter ${val(P*(1-step/100),s)} <small>(−${step} %)</small>`);
+    if(S&&-S.dist_pct<step*2&&S.dist_pct<0)add(S.p,false,`unter Unterstützung ${val(S.p,s)} <small>(${num(S.dist_pct,1)} %)</small>`,S.chance5);
+    add(P*(1-step*2/100),false,`unter ${val(P*(1-step*2/100),s)} <small>(−${step*2} %)</small>`);
+    rows.sort((a,b)=>b.x-a.x||(a.up?-1:1));
+    $('ladder').innerHTML=`<div class="lad-h">Wie wahrscheinlich ist welcher Kurs in 5 Handelstagen?</div>`+rows.map(r=>{const v=Math.round(Math.max(0,Math.min(1,r.p))*100);
+      return`<div class="lad-r ${r.up?'up':'down'}"><span>${r.t}</span><i><b style="width:${v}%"></b></i><em>${v} %</em></div>`}).join('')
+      +`<small class="lad-n">Aus dem Prognosebereich berechnet, der bisher in ${f.range_coverage!=null?Math.round(f.range_coverage*10):8} von 10 Fällen stimmte.</small>`}
   function renderCheck(){const s=current();const a=s?.an,k=s?kursCheck(s,a):null;
     if(!k){$('checks').innerHTML='<li><span class="dot neu">·</span><span class="skeleton">Noch nicht genug Daten.</span></li>';$('verdict').textContent='—';$('verdictText').textContent='';$('gauge').innerHTML='';return}
     $('gauge').innerHTML=gaugeSvg(k.score);$('verdict').textContent=`Technisches Bild: ${k.verdict[0]}`;$('verdict').className=k.verdict[1]==='pos'?'up':k.verdict[1]==='neg'?'down':'';
@@ -738,7 +775,7 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=16',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=18',{updateViaCache:'none'}).catch(()=>{});
   </script>
 </body>
 </html>
