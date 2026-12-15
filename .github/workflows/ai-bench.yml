@@ -1,0 +1,55 @@
+# Temporary: compares open AI models on the runner (speed and quality). Removed after the choice.
+name: AI model benchmark (temporary)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gemma4-e4b
+            url: https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf
+          - name: qwen35-4b
+            url: https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
+          - name: gemma4-12b
+            url: https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf/resolve/main/gemma-4-12b-it-qat-q4_0.gguf
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Get llama.cpp and model
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          nproc; free -g | head -2
+          mkdir -p ~/llm && cd ~/llm
+          gh release download b13331 --repo ggml-org/llama.cpp --pattern 'llama-b13331-bin-ubuntu-x64.tar.gz'
+          tar -xzf llama-b13331-bin-ubuntu-x64.tar.gz
+          find . -name llama-server -type f
+          t=$(date +%s); curl -sSfL --retry 3 -o model.gguf "${{ matrix.url }}"; echo "download $(( $(date +%s)-t ))s, $(du -h model.gguf | cut -f1)"
+      - name: Start model server
+        run: |
+          srv=$(find ~/llm -name llama-server -type f | head -1); cd "$(dirname "$srv")"
+          nohup ./llama-server -m ~/llm/model.gguf -c 8192 -np 1 -t "$(nproc)" --port 8080 > ~/llm/server.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8080/health >/dev/null && break; sleep 2; done
+          curl -s http://127.0.0.1:8080/health; echo; tail -5 ~/llm/server.log
+      - name: Analyse NVDA, SOL-USD, OMV.VI
+        env:
+          AI_LABEL: ${{ matrix.name }}
+        run: |
+          t=$(date +%s)
+          python ai.py --overview "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/api/overview" --store out.json --minutes 90 --only NVDA,SOL-USD,OMV.VI --print
+          echo "TOTAL $(( $(date +%s)-t ))s"
+      - name: Server log
+        if: always()
+        run: grep -iE "error|warn|eval time|prompt eval" ~/llm/server.log | tail -20 || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-${{ matrix.name }}
+          path: out.json

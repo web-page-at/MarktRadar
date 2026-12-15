@@ -875,7 +875,7 @@ REGELN
   function renderAi(a,s){const box=(k,t)=>{const r=a[k];return`<div class="airate ${RATE[r.urteil]||''}"><span>${t}</span><b>${r.urteil}</b><small>Konfidenz ${esc(r.konfidenz)}</small></div>`};
     const li=(arr,f)=>arr?.length?`<ul>${arr.map(f).join('')}</ul>`:'<p class="muted">Nichts Belegtes gefunden.</p>';
     $('aiBody').innerHTML=`<div class="airates">${box('kurzfristig','Kurzfristig · 1–4 Wochen')}${box('mittelfristig','Mittelfristig · 6–12 Monate')}</div>
-      <p class="aimeta">Erstellt ${aiAge(a.at)} · ${a.n_news} Schlagzeilen aus ${a.sources} Quellen (Google News, Yahoo) · ${esc(a.model.replace('openai/','').toUpperCase())} · Kurs damals ${val(a.price,s)}</p>
+      <p class="aimeta">Erstellt ${aiAge(a.at)} · ${a.n_news} Schlagzeilen aus ${a.sources} Quellen (Google News, Yahoo) · KI: ${esc(a.model||'')} · Kurs damals ${val(a.price,s)}</p>
       <p class="aifazit">${esc(a.fazit)}</p>${a.lage?`<p>${esc(a.lage)}</p>`:''}
       <h4>Was ist neu?</h4>${li(a.neu,x=>`<li><b class="${(WIRK[x.wirkung]||WIRK.neutral)[1]}">${(WIRK[x.wirkung]||WIRK.neutral)[0]}</b> ${esc(x.text)}${x.art?` <span class="chip">${esc(x.art)}</span>`:''}${aiSrc(x)}</li>`)}
       <div class="aicols"><div><h4 class="up">Dafür spricht</h4>${li(a.bull,x=>`<li>${esc(x)}</li>`)}</div><div><h4 class="down">Dagegen spricht</h4>${li(a.bear,x=>`<li>${esc(x)}</li>`)}</div></div>
@@ -885,9 +885,9 @@ REGELN
       ${a.prognosen?.length?`<h4>Prognosen aus dem Netz im Check</h4>${li(a.prognosen,x=>`<li>${esc(x.aussage)} <span class="chip ${x.glaubwuerdigkeit==='hoch'?'pos':x.glaubwuerdigkeit==='niedrig'?'neg':''}">glaubwürdig: ${esc(x.glaubwuerdigkeit)}</span> <span class="muted">${esc(x.kommentar)}</span>${aiSrc(x)}</li>`)}`:''}
       <h4>Risiken</h4>${li(a.risiken,x=>`<li>${esc(x)}</li>`)}
       <p class="aitrack">${aiTrackText()}</p>
-      <small>Die KI liest Schlagzeilen und Kursdaten und läuft automatisch im Hintergrund (etwa einmal täglich pro Wert). Sie kann irren und Nachrichten falsch gewichten – keine Anlageberatung.</small>`}
+      <small>Die KI ist ein offenes Sprachmodell, das automatisch im Hintergrund direkt bei GitHub läuft (etwa einmal täglich pro Wert). Sie liest Schlagzeilen und Kursdaten, sucht aber nicht selbst live im Internet. Sie kann irren und Nachrichten falsch gewichten – keine Anlageberatung.</small>`}
   async function openAi(){const s=current();if(!s)return;const t=aiPrompt(s);$('aiText').value=t;$('aiName').textContent=s.name;
-    $('aiBody').innerHTML=s.ai?'<p class="muted">Lade KI-Analyse…</p>':`<p class="aifazit">Die KI-Analyse für ${esc(s.name)} wird gerade im Hintergrund erstellt.</p><p class="muted">Die KI analysiert jeden Wert etwa einmal am Tag, immer ein paar Werte pro Update. Schau in einer Stunde wieder vorbei – oder nutze unten den Prompt für eine eigene Analyse mit Live-Websuche.</p>`;
+    $('aiBody').innerHTML=s.ai?'<p class="muted">Lade KI-Analyse…</p>':`<p class="aifazit">Die KI-Analyse für ${esc(s.name)} wird gerade im Hintergrund erstellt.</p><p class="muted">Die KI analysiert jeden Wert etwa einmal am Tag, nacheinander – ein Durchlauf über alle Werte dauert einige Stunden. Schau in einer Stunde wieder vorbei – oder nutze unten den Prompt für eine eigene Analyse mit Live-Websuche.</p>`;
     document.querySelector('.aiown').open=!s.ai;
     if(s.ai){try{const r=await fetch(`api/ai/${s.ticker.replace(/[^A-Za-z0-9]/g,'_')}.json?v=${encodeURIComponent(s.ai.at)}`);if(!r.ok)throw 0;renderAi(await r.json(),s)}catch{$('aiBody').innerHTML='<p class="muted">Die KI-Analyse konnte nicht geladen werden.</p>'}}
     const q=encodeURIComponent(t);$('aiOpen').href=q.length<14000?'https://claude.ai/new?q='+q:'https://claude.ai/new';$('aiDlg').showModal()}
@@ -895,7 +895,7 @@ REGELN
   $('aiBtn').onclick=openAi;$('aiCopy').onclick=copyAi;$('aiOpen').onclick=()=>{navigator.clipboard?.writeText($('aiText').value).then(()=>showToast('Prompt kopiert – falls er in Claude fehlt: Strg+V')).catch(()=>{})};
   $('aiClose').onclick=()=>$('aiDlg').close();$('aiDlg').addEventListener('click',e=>{if(e.target===$('aiDlg'))$('aiDlg').close()});
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=20',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=21',{updateViaCache:'none'}).catch(()=>{});
   </script>
 
 </body>

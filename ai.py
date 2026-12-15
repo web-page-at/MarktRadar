@@ -1,19 +1,23 @@
-"""Background AI analysis for marketRadar - runs in GitHub Actions, GitHub only.
+"""Background AI analysis for marketRadar - runs in GitHub Actions, GitHub only, no account or key.
 
 Each asset gets a fresh analysis about once a day:
   1. News are collected from Google News (thousands of sources, German and English, last 14 days)
      plus the Yahoo Finance headlines already loaded for the page.
-  2. A GitHub Models chat model (free with the repository's GITHUB_TOKEN, permission `models: read`)
-     gets these headlines together with the marketRadar data and a detailed analyst prompt, and
-     answers with a structured JSON analysis incl. a Kaufen / Halten / Verkaufen rating.
+  2. An open AI model runs on the GitHub Actions runner itself (llama.cpp, CPU; workflow ai.yml).
+     It gets these headlines together with the marketRadar data and a detailed analyst prompt and
+     answers in a fixed JSON format (enforced by a schema) incl. a Kaufen / Halten / Verkaufen rating.
+     (GitHub Models, used before, was retired by GitHub on 30 July 2026.)
   3. Every rating is stored with the price at that time and scored later (did the price really
      go up after KAUFEN / down after VERKAUFEN?), so the page can show how good the AI really is.
 
-Python standard library only. Free tier limits (Dec 2026): large models about 50 requests/day,
-small ones about 150/day, 8000 input tokens per request - the budget below stays inside them.
+Any OpenAI-compatible chat endpoint works: AI_URL, AI_MODEL, AI_KEY (optional), AI_LABEL (shown on the page).
+Python standard library only.
+
+    python ai.py --overview https://<user>.github.io/<repo>/api/overview --store ai_state/ai.json --minutes 50
 """
 from __future__ import annotations
 
+import argparse
 import html
 import json
 import os
@@ -25,15 +29,15 @@ import urllib.request
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from xml.etree import ElementTree
 
-ENDPOINT = "https://models.github.ai/inference/chat/completions"
-MODELS = ["openai/gpt-4.1", "openai/gpt-4.1-mini"]  # second one when the daily limit of the first is used up
-DAILY_CAP = 45              # analyses per day (GitHub Models free tier: ~50/day for large models)
-PER_RUN = 2                 # analyses per update run (keeps each run short)
+AI_URL = os.environ.get("AI_URL") or "http://127.0.0.1:8080/v1/chat/completions"
+AI_MODEL = os.environ.get("AI_MODEL") or "local"
+AI_KEY = os.environ.get("AI_KEY") or None
+AI_LABEL = os.environ.get("AI_LABEL") or AI_MODEL
 MAX_AGE_H = 20              # an analysis older than this is renewed
 FAIL_PAUSE_H = 3            # after a failed call, other assets come first for this long
-FAIL_PAUSE_ALL_MIN = 60     # a run with only failed calls pauses the AI for this long
 NEWS_DAYS = 14
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) marketRadar/2.1"
 RATINGS = ("KAUFEN", "HALTEN", "VERKAUFEN")
@@ -130,20 +134,20 @@ VORGEHEN
 3. Wäge Bull- und Bear-Argumente ab. Prüfe Kursprognosen aus den Schlagzeilen gegen den statistischen Bereich: Liegt eine Prognose weit außerhalb, sag ehrlich, was dafür passieren müsste.
 4. Gib eine Einschätzung im Stil eines Analysten-Ratings, getrennt für kurzfristig (1–4 Wochen) und mittelfristig (6–12 Monate). Bei unklarer Lage: HALTEN mit niedriger Konfidenz statt eine Richtung zu erzwingen. „hoch“ nur bei klarer, mehrfach belegter Nachrichtenlage.
 
-ANTWORT: nur ein JSON-Objekt mit genau diesen Feldern:
+ANTWORT: nur ein JSON-Objekt, Felder in genau dieser Reihenfolge (erst Fakten sammeln, dann abwägen, zuletzt urteilen). Jeder Text kurz und konkret, keine Wiederholungen:
 {
- "fazit": "3–4 Sätze: Lage, wichtigster Treiber, Einschätzung kurz- und mittelfristig",
+ "neu": [ {"nr": Nummer der Schlagzeile, "text": "was passiert ist, 1 Satz", "art": "Fakt"|"Meinung"|"Spekulation", "wirkung": "positiv"|"negativ"|"neutral"} ]  (die 4–8 wichtigsten; leer, wenn es keine Schlagzeilen gibt),
  "lage": "2–3 Sätze: Was bewegt den Kurs gerade?",
- "stimmung": "positiv" | "gemischt" | "negativ",
- "neu": [ {"nr": Nummer der Schlagzeile, "text": "was passiert ist, 1 Satz", "art": "Fakt"|"Meinung"|"Spekulation", "wirkung": "positiv"|"negativ"|"neutral"} ]  (die 4–8 wichtigsten),
  "bull": ["3–5 stärkste Argumente für steigende Kurse, je 1 Satz, mit (Nr. X) wo belegt"],
  "bear": ["3–5 stärkste Argumente für fallende Kurse, je 1 Satz, mit (Nr. X) wo belegt"],
  "termine": [ {"datum": "TT.MM.JJJJ oder ungefähr", "ereignis": "...", "nr": Nummer oder null} ]  (nur belegte oder als Schätzung markierte, max. 5),
- "prognosen": [ {"nr": Nummer, "aussage": "Ziel und Zeitraum", "glaubwuerdigkeit": "hoch"|"mittel"|"niedrig", "kommentar": "1 Satz, Vergleich mit dem statistischen Bereich"} ]  (nur aus den Schlagzeilen, sonst leer),
+ "prognosen": [ {"nr": Nummer, "aussage": "Ziel und Zeitraum", "glaubwuerdigkeit": "hoch"|"mittel"|"niedrig", "kommentar": "1 Satz, Vergleich mit dem statistischen Bereich"} ]  (nur Kursprognosen aus den Schlagzeilen, sonst leer),
+ "risiken": ["2–4 Risiken, auch unwahrscheinliche mit großer Wirkung"],
  "szenarien": [ {"name": "positiv"|"neutral"|"negativ", "spanne": "Kursspanne in 1 Monat", "wahrscheinlichkeit": Zahl, "ausloeser": "1 Satz"} ]  (genau 3, Summe 100; Spannen am statistischen Monatsbereich orientieren, Abweichungen begründen),
  "kurzfristig": {"urteil": "KAUFEN"|"HALTEN"|"VERKAUFEN", "konfidenz": "niedrig"|"mittel"|"hoch", "begruendung": "2–3 Sätze", "aendert_sich_wenn": "1 Satz mit konkreter Marke oder Ereignis"},
  "mittelfristig": {"urteil": ..., "konfidenz": ..., "begruendung": ..., "aendert_sich_wenn": ...},
- "risiken": ["2–4 Risiken, auch unwahrscheinliche mit großer Wirkung"]
+ "stimmung": "positiv" | "gemischt" | "negativ" (Ton der Schlagzeilen),
+ "fazit": "3–4 Sätze: Lage, wichtigster Treiber, Einschätzung kurz- und mittelfristig"
 }"""
 
 
@@ -179,37 +183,64 @@ def user_prompt(stock: dict, news: list[dict]) -> str:
 
 
 # ---------------------------------------------------------------- model call
-class Limit(Exception):
-    pass
+_STR = {"type": "string"}
+_ENUM = lambda *v: {"type": "string", "enum": list(v)}
+_obj = lambda props: {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+_arr = lambda item, lo, hi: {"type": "array", "items": item, "minItems": lo, "maxItems": hi}
+_RATING = _obj({"urteil": _ENUM(*RATINGS), "konfidenz": _ENUM(*CONF), "begruendung": _STR, "aendert_sich_wenn": _STR})
+# Order matters: the model writes facts and arguments first and the verdict last.
+SCHEMA = _obj({
+    "neu": _arr(_obj({"nr": {"type": "integer"}, "text": _STR, "art": _ENUM("Fakt", "Meinung", "Spekulation"),
+                      "wirkung": _ENUM("positiv", "negativ", "neutral")}), 0, 8),
+    "lage": _STR,
+    "bull": _arr(_STR, 1, 5),
+    "bear": _arr(_STR, 1, 5),
+    "termine": _arr(_obj({"datum": _STR, "ereignis": _STR, "nr": {"type": ["integer", "null"]}}), 0, 5),
+    "prognosen": _arr(_obj({"nr": {"type": "integer"}, "aussage": _STR, "glaubwuerdigkeit": _ENUM(*CONF), "kommentar": _STR}), 0, 5),
+    "risiken": _arr(_STR, 1, 4),
+    "szenarien": _arr(_obj({"name": _ENUM("positiv", "neutral", "negativ"), "spanne": _STR,
+                            "wahrscheinlichkeit": {"type": "integer"}, "ausloeser": _STR}), 3, 3),
+    "kurzfristig": _RATING,
+    "mittelfristig": _RATING,
+    "stimmung": _ENUM("positiv", "gemischt", "negativ"),
+    "fazit": _STR,
+})
 
 
-def call(messages: list[dict], token: str, model: str) -> dict:
-    body = json.dumps({"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 3000,
-                       "response_format": {"type": "json_object"}}).encode()
-    req = urllib.request.Request(ENDPOINT, data=body, headers={
-        "Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json", "User-Agent": UA})
+def call(messages: list[dict]) -> tuple[dict, dict]:
+    """One chat request. Returns (answer, info about model and speed)."""
+    body = {"model": AI_MODEL, "messages": messages, "temperature": 0.3, "max_tokens": 3000,
+            "response_format": {"type": "json_schema", "json_schema": {"name": "analyse", "strict": True, "schema": SCHEMA}}}
+    local = urllib.parse.urlparse(AI_URL).hostname in ("127.0.0.1", "localhost")
+    if local:
+        body["chat_template_kwargs"] = {"enable_thinking": False}   # llama.cpp: answer directly, no hidden reasoning
+    headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": UA}
+    if AI_KEY:
+        headers["Authorization"] = f"Bearer {AI_KEY}"
+    req = urllib.request.Request(AI_URL, data=json.dumps(body).encode(), headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=180) as r:
+        with urllib.request.urlopen(req, timeout=1800) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
-        msg = e.read()[:300].decode(errors="replace")
-        if e.code in (429, 403):
-            raise Limit(f"{model}: HTTP {e.code} {msg}")
-        raise RuntimeError(f"{model}: HTTP {e.code} {msg}")
+        raise RuntimeError(f"HTTP {e.code} {e.read()[:300].decode(errors='replace')}")
     try:
         d = json.loads(raw)
         choice = d["choices"][0]
     except (ValueError, KeyError, IndexError, TypeError):
-        raise RuntimeError(f"{model}: unexpected reply ({len(raw)} bytes): {raw[:300].decode(errors='replace')!r}")
+        raise RuntimeError(f"unexpected reply ({len(raw)} bytes): {raw[:300].decode(errors='replace')!r}")
     text = (choice.get("message") or {}).get("content") or ""
     fin = choice.get("finish_reason")
     a, b = text.find("{"), text.rfind("}")
     if a < 0 or b < a:
-        raise RuntimeError(f"{model}: no JSON in answer (finish={fin}, {len(text)} chars): {text[:200]!r}")
+        raise RuntimeError(f"no JSON in answer (finish={fin}, {len(text)} chars): {text[:200]!r}")
     try:
-        return json.loads(text[a:b + 1])
+        ans = json.loads(text[a:b + 1])
     except ValueError as e:
-        raise RuntimeError(f"{model}: broken JSON (finish={fin}, {len(text)} chars): {e}")
+        raise RuntimeError(f"broken JSON (finish={fin}, {len(text)} chars): {e}")
+    t = d.get("timings") or {}
+    info = {"model": d.get("model") or AI_MODEL, "prompt_tokens": t.get("prompt_n"), "answer_tokens": t.get("predicted_n"),
+            "tok_s": round(t["predicted_per_second"], 1) if t.get("predicted_per_second") else None}
+    return ans, info
 
 
 def clean(raw: dict, news: list[dict]) -> dict:
@@ -261,64 +292,58 @@ def _due(stock: dict, prev: dict | None, now: datetime) -> float:
     return age
 
 
-def run(stocks: list[dict], store: dict, token: str | None, log=print) -> dict:
-    """Renew the most outdated analyses (within the daily budget). `store` is changed in place."""
+def run(stocks: list[dict], store: dict, minutes: float = 50, log=print, only: list[str] | None = None) -> int:
+    """Renew the most outdated analyses until `minutes` are used up. `store` is changed in place.
+    Returns how many assets are still due afterwards."""
     store.setdefault("by", {})
     store.setdefault("hist", [])
-    now = datetime.now(timezone.utc)
-    budget = store.get("budget") or {}
-    if budget.get("day") != now.date().isoformat():
-        budget = {"day": now.date().isoformat(), "n": 0}
-    store["budget"] = budget
-    if not token:
-        log("AI analysis skipped: no token")
-        return store
-    if store.get("pause_until") and now < datetime.fromisoformat(store["pause_until"]):
-        return store
-    def recently_failed(t):
-        f = (store.get("fail") or {}).get(t)
-        return bool(f) and (now - datetime.fromisoformat(f)).total_seconds() < FAIL_PAUSE_H * 3600
-    due = sorted(((_due(s, store["by"].get(s["ticker"]), now), s) for s in stocks
-                  if s.get("price") and not recently_failed(s["ticker"])), key=lambda x: -x[0])
-    todo = [s for d, s in due if d > 0][: max(0, min(PER_RUN, DAILY_CAP - budget["n"]))]
-    models = list(MODELS)
     fails = store.setdefault("fail", {})
-    ok = 0
+    for k in ("budget", "pause_until"):      # left over from the GitHub Models version
+        store.pop(k, None)
+    t0, now = time.time(), datetime.now(timezone.utc)
+
+    def recently_failed(t):
+        f = fails.get(t)
+        return bool(f) and (now - datetime.fromisoformat(f)).total_seconds() < FAIL_PAUSE_H * 3600
+    if only:
+        todo = [s for s in stocks if s["ticker"] in only]
+    else:
+        due = sorted(((_due(s, store["by"].get(s["ticker"]), now), s) for s in stocks
+                      if s.get("price") and not recently_failed(s["ticker"])), key=lambda x: -x[0])
+        todo = [s for d, s in due if d > 0]
+    durations, streak, handled = [], 0, 0
     for s in todo:
+        avg = sum(durations) / len(durations) if durations else 300
+        if time.time() - t0 + 1.15 * avg > minutes * 60:
+            break
+        handled += 1
         news = gather(s)
         msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_prompt(s, news)}]
-        res, used = None, None
-        for m in list(models):
-            if budget["n"] >= DAILY_CAP:
-                break
-            budget["n"] += 1          # every call counts, also failed ones (GitHub counts them too)
-            try:
-                res, used = call(msgs, token, m), m
-                break
-            except Limit as e:
-                log(f"AI limit: {e}")
-                models.remove(m)
-            except (RuntimeError, ValueError, KeyError, urllib.error.URLError, TimeoutError, OSError) as e:
-                log(f"AI error for {s['ticker']}: {e}")
-        if res is None:
-            fails[s["ticker"]] = now.isoformat(timespec="seconds")   # try other assets first, this one again in a few hours
-            if not models or budget["n"] >= DAILY_CAP:
+        t1 = time.time()
+        try:
+            res, info = call(msgs)
+        except (RuntimeError, ValueError, KeyError, urllib.error.URLError, TimeoutError, OSError) as e:
+            log(f"AI error for {s['ticker']}: {e}")
+            fails[s["ticker"]] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            streak += 1
+            if streak >= 3:
+                log("AI stopped: 3 failures in a row")
                 break
             continue
+        streak = 0
+        durations.append(time.time() - t1)
         fails.pop(s["ticker"], None)
-        ok += 1
+        at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         a = clean(res, news)
-        a.update({"at": now.isoformat(timespec="seconds"), "model": used, "price": s["price"], "n_news": len(news),
+        a.update({"at": at, "model": AI_LABEL, "price": s["price"], "n_news": len(news),
                   "sources": len({n["source"] for n in news}), "ticker": s["ticker"], "name": s["name"]})
         store["by"][s["ticker"]] = a
-        store["hist"].append({"t": s["ticker"], "at": a["at"], "price": s["price"],
+        store["hist"].append({"t": s["ticker"], "at": at, "price": s["price"],
                               "short": a["kurzfristig"]["urteil"], "mid": a["mittelfristig"]["urteil"], "conf": a["kurzfristig"]["konfidenz"]})
-        log(f"AI analysis {s['ticker']}: {a['kurzfristig']['urteil']} / {a['mittelfristig']['urteil']} ({used}, {len(news)} headlines)")
-    if todo and not ok:   # only failures: the service has a problem, wait a while before trying again
-        store["pause_until"] = (now + timedelta(minutes=FAIL_PAUSE_ALL_MIN)).isoformat(timespec="seconds")
-        log(f"AI paused for {FAIL_PAUSE_ALL_MIN} min after failed calls")
+        log(f"AI analysis {s['ticker']}: {a['kurzfristig']['urteil']} / {a['mittelfristig']['urteil']} "
+            f"({len(news)} headlines, {durations[-1]:.0f} s, {info['prompt_tokens']} in / {info['answer_tokens']} out tokens, {info['tok_s']} tok/s)")
     store["hist"] = store["hist"][-6000:]
-    return store
+    return 0 if only else max(0, len(todo) - handled)
 
 
 def score(store: dict, closes: dict[str, tuple[list[int], list[float]]], bars: int = 5) -> dict:
@@ -350,5 +375,34 @@ def summary(a: dict) -> dict:
             "conf": a["kurzfristig"]["konfidenz"], "confMid": a["mittelfristig"]["konfidenz"], "mood": a.get("stimmung")}
 
 
-def token_from_env() -> str | None:
-    return os.environ.get("GH_MODELS_TOKEN") or None
+def main() -> None:
+    ap = argparse.ArgumentParser(description="marketRadar background AI analysis")
+    ap.add_argument("--overview", required=True, help="URL or file of api/overview")
+    ap.add_argument("--store", required=True, help="JSON file with all analyses (read and written)")
+    ap.add_argument("--minutes", type=float, default=50, help="time budget")
+    ap.add_argument("--only", default="", help="comma-separated tickers (test: analyse these now)")
+    ap.add_argument("--print", action="store_true", help="print the analyses of --only")
+    args = ap.parse_args()
+    src = args.overview
+    ov = json.loads(_get(src, 60) if src.startswith("http") else Path(src).read_text(encoding="utf-8"))
+    store_file = Path(args.store)
+    try:
+        store = json.loads(store_file.read_text(encoding="utf-8")) if store_file.exists() else {}
+    except ValueError:
+        store = {}
+    only = [t.strip() for t in args.only.split(",") if t.strip()] or None
+    left = run(ov["stocks"], store, minutes=args.minutes, only=only)
+    store_file.parent.mkdir(parents=True, exist_ok=True)
+    store_file.write_text(json.dumps(store, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"still due: {left}")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write(f"due={left}\n")
+    if args.print and only:
+        for t in only:
+            if t in store["by"]:
+                print(json.dumps(store["by"][t], ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()
