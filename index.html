@@ -130,10 +130,10 @@
     .key.r{height:0;width:14px;background:none;border-top:2px dashed var(--red);margin-left:8px}.key.s{height:0;width:14px;background:none;border-top:2px dashed var(--green);margin-left:8px}
     .ylab{position:absolute;left:0;transform:translateY(-110%);font-size:10.5px;color:var(--faint);pointer-events:none;background:color-mix(in srgb,var(--panel) 80%,transparent);padding:0 3px;border-radius:3px}
     .area{opacity:.12}.line{fill:none;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
-    .band{fill:var(--band)}.band50{fill:var(--band-2)}.mid{fill:none;stroke:var(--gold);stroke-width:2;stroke-dasharray:6 5}.today-line{stroke:var(--faint);stroke-dasharray:3 4;opacity:.6}
+    .band{fill:var(--band);opacity:.45}.band50{fill:var(--band-2)}.edge80{fill:none;stroke:var(--gold);stroke-width:1.2;stroke-dasharray:3 4;opacity:.55}.mid{fill:none;stroke:var(--gold);stroke-width:2;stroke-dasharray:6 5}.today-line{stroke:var(--faint);stroke-dasharray:3 4;opacity:.6}
     .ov{fill:none;stroke-width:1.5}.ov.s50{stroke:var(--blue)}.ov.s200{stroke:var(--violet)}.ov.bb{stroke:var(--faint);stroke-dasharray:3 3}.bbfill{fill:var(--faint);opacity:.07}
     .fc-label{position:absolute;right:0;transform:translateY(-50%);font-size:11px;font-weight:700;background:var(--panel);border:1px solid var(--line-2);padding:1px 7px;border-radius:6px;pointer-events:none;white-space:nowrap}
-    .fc-label.hi{color:var(--green)}.fc-label.mid{color:var(--gold-ink)}.fc-label.lo{color:var(--red)}
+    .fc-label.hi{color:var(--green)}.fc-label.mid{color:var(--gold-ink)}.fc-label.lo{color:var(--red)}.fc-label.o80{font-size:10px;font-weight:600;opacity:.8;border-style:dashed;background:transparent}
     .fc-today{position:absolute;top:-2px;transform:translateX(-50%);font-size:10.5px;color:var(--muted);background:var(--panel);padding:0 5px;pointer-events:none}
     .chart-dot{position:absolute;width:10px;height:10px;border-radius:50%;background:var(--ink);border:2px solid var(--panel);transform:translate(-50%,-50%);pointer-events:none;display:none}
     .chart-vline{position:absolute;top:0;bottom:0;width:1px;background:var(--line-2);pointer-events:none;display:none}
@@ -151,6 +151,7 @@
     .bigrange{margin:12px 0;padding:14px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line)}
     .bigrange>span{color:var(--muted);font-size:12.5px}.bigrange b{display:block;font-size:21px;font-weight:800;letter-spacing:-.5px;margin:3px 0 2px}
     .rbar{position:relative;height:8px;border-radius:8px;background:linear-gradient(90deg,var(--red-bg),var(--gold-bg) 50%,var(--green-bg));border:1px solid var(--line);margin:13px 0 5px}
+    .rbar .r50{position:absolute;top:-1px;bottom:-1px;border-radius:8px;background:var(--gold);opacity:.55}.r80{display:block;color:var(--ink-2);font-size:12.5px}
     .rbar i{position:absolute;top:-6px;width:3px;height:18px;border-radius:2px;background:var(--ink)}
     .rlabels{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
     .trust{display:block;color:var(--ink-2);font-size:12.5px;margin-top:10px}
@@ -318,8 +319,9 @@
       <div class="side">
         <article class="panel card outcard">
           <div class="ptitle">Ausblick: nächste Woche <button class="aibtn" id="aiBtn" type="button">🤖 KI-Analyse</button></div><div class="pmeta">Was ist in den nächsten 5 Handelstagen realistisch?</div>
-          <div class="bigrange"><span>Der Kurs liegt wahrscheinlich zwischen</span><b class="num" id="rangeText">—</b>
-            <div class="rbar"><i id="rangeNow" style="left:50%"></i></div>
+          <div class="bigrange"><span>Am wahrscheinlichsten (5 von 10 Fällen) liegt der Kurs zwischen</span><b class="num" id="rangeText">—</b>
+            <small class="r80" id="range80"></small>
+            <div class="rbar"><em class="r50" id="range50"></em><i id="rangeNow" style="left:50%"></i></div>
             <div class="rlabels"><span id="rangeLow">—</span><span>jetzt</span><span id="rangeHigh">—</span></div>
             <span class="trust" id="trust"></span>
             <div class="newsimp" id="newsImp" hidden></div>
@@ -612,11 +614,12 @@
     let extra='',labels='';
     if(fc){const xy=(k,v)=>`${X(last+k).toFixed(1)},${Y(v).toFixed(1)}`,st=`${lastX.toFixed(1)},${lastY.toFixed(1)}`;
       const poly=(a,b)=>`M${st} L${fut.map(f=>xy(f.k,f[a])).join(' L')} L${[...fut].reverse().map(f=>xy(f.k,f[b])).join(' L')} Z`;
-      extra=`<path class="today-line" vector-effect="non-scaling-stroke" d="M${lastX} 0V${h}"/><path class="band" d="${poly('high','low')}"/><path class="band50" d="${poly('high50','low50')}"/><polyline class="mid" vector-effect="non-scaling-stroke" points="${st} ${fut.map(f=>xy(f.k,f.mid)).join(' ')}"/>`;
+      extra=`<path class="today-line" vector-effect="non-scaling-stroke" d="M${lastX} 0V${h}"/><path class="band" d="${poly('high','low')}"/><path class="band50" d="${poly('high50','low50')}"/><polyline class="edge80" vector-effect="non-scaling-stroke" points="${st} ${fut.map(f=>xy(f.k,f.high)).join(' ')}"/><polyline class="edge80" vector-effect="non-scaling-stroke" points="${st} ${fut.map(f=>xy(f.k,f.low)).join(' ')}"/><polyline class="mid" vector-effect="non-scaling-stroke" points="${st} ${fut.map(f=>xy(f.k,f.mid)).join(' ')}"/>`;
       const e=fut[fut.length-1],lab=(v,c,t)=>`<span class="fc-label ${c}" style="top:${(Y(v)/h*100).toFixed(1)}%">${t} ${val(v,s)}</span>`;
       let expTag='';if(H<=5&&(X(n)-X(last))*(($('chart').clientWidth||w)/w)>150){const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)],ti=tendInfo(fc);
        expTag=`<span class="inl exp ${ti.even?'':ti.up?'up':'down'}" style="top:${((Y(fm.mid)-12)/h*100).toFixed(1)}%;left:${(X(last+fm.k)/w*100).toFixed(1)}%">${ti.even?'erwartet ↔ seitwärts':`erwartet ${ti.arrow} ${ti.word}`}</span>`}
-      labels=expTag+lab(e.high,'hi','▲')+lab(e.mid,'mid','≈')+lab(e.low,'lo','▼')+`<span class="fc-today" style="left:${(lastX/w*100).toFixed(1)}%">jetzt</span>`;
+      const lab80=(v,c)=>`<span class="fc-label o80 ${c}" style="top:${(Y(v)/h*100).toFixed(1)}%">${val(v,s)}</span>`,far=(a,b)=>Math.abs(Y(a)-Y(b))>h*.075;
+      labels=expTag+lab(e.high50,'hi','▲')+lab(e.mid,'mid','≈')+lab(e.low50,'lo','▼')+(far(e.high,e.high50)?lab80(e.high,'hi'):'')+(far(e.low,e.low50)?lab80(e.low,'lo'):'')+`<span class="fc-today" style="left:${(lastX/w*100).toFixed(1)}%">jetzt</span>`;
       if(range==='PROG')$('fcDays').innerHTML=fut.map(f=>`<div class="fc-day"><span>${dayName(f.t)}</span><b class="num">≈ ${val(f.mid,s)}</b><small class="num">${val(f.low50,s)} – ${val(f.high50,s)}</small></div>`).join('')}
     const gy=[.15,.4,.65,.9].map(f=>10+f*(h-26)),ylabs=gy.map(y=>`<span class="ylab" style="top:${(y/h*100).toFixed(1)}%">${val(min+(h-10-y)/(h-26)*(max-min),s)}</span>`).join('');
     $('chart').innerHTML=`<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path class="gl" d="${gy.map(y=>`M0 ${y.toFixed(1)}H720`).join('')}"/>${extra}<path class="area" fill="url(#ga)" d="M${coords.join(' L')} L${lastX} ${h} L0 ${h}Z"/>${svgOv}${svgLv}<polyline class="line" style="stroke:${color}" vector-effect="non-scaling-stroke" points="${coords.join(' ')}"/></svg>${ylabs}${labels}${lvLab}<div class="chart-vline"></div><div class="chart-dot"></div><div class="chart-tip"></div>`;
@@ -626,12 +629,12 @@
       :[0,.25,.5,.75,1].map(f=>Math.round(f*last)).map(i=>[i,axisLabel(pts[i][0],span)]);
     $('xlabels').innerHTML=xl.map(([i,t],k)=>`<span style="left:${(X(i)/w*100).toFixed(2)}%" class="${k===0?'first':k===xl.length-1?'lastl':''}">${t}</span>`).join('');
     const ch=(vals[last]/vals[0]-1)*100,longDate=t=>new Date(t*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'numeric'});
-    const e=fut[fut.length-1],fcTxt=e?` · Prognose ${FC_WORD[H]||H+' Tage'}: <b>${val(e.low,s)} – ${val(e.high,s)}</b>, Mitte ≈ ${val(e.mid,s)}${H===252?` <small class="muted">(Mitte = ${['us','eu','index'].includes(s.cat)?'heutiger Kurs +6 %, der langjährige Aktienschnitt':'heutiger Kurs, keine Richtung angenommen'}; keine Richtungsprognose${range==='5J'||range==='MAX'?'. Weiter als 1 Jahr lässt sich nicht seriös testen':''})</small>`:''}`:'';
+    const e=fut[fut.length-1],fcTxt=e?` · Prognose ${FC_WORD[H]||H+' Tage'}: wahrscheinlich <b>${val(e.low50,s)} – ${val(e.high50,s)}</b>, möglich ${val(e.low,s)} – ${val(e.high,s)}, Mitte ≈ ${val(e.mid,s)}${H===252?` <small class="muted">(Mitte = ${['us','eu','index'].includes(s.cat)?'heutiger Kurs +6 %, der langjährige Aktienschnitt':'heutiger Kurs, keine Richtung angenommen'}; keine Richtungsprognose${range==='5J'||range==='MAX'?'. Weiter als 1 Jahr lässt sich nicht seriös testen':''})</small>`:''}`:'';
     if(off>0)$('period').innerHTML=`${longDate(pts[0][0])} – ${longDate(pts[last][0])}: <b class="${cls(ch)}">${pct(ch)}</b>`;
     else if(range==='PROG'){const ti=tendInfo(fc);$('period').innerHTML=ti.even?`Richtung: <b>↔ offen</b> (${Math.round(fc.p_up*100)} : ${100-Math.round(fc.p_up*100)}) · Mitte ≈ ${val(fc.mid,s)}`:`Tendenz: <b class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word} (${ti.pct} %)</b> · Mitte ≈ ${val(fc.mid,s)}`}
     else if(range==='1T')$('period').innerHTML=`<b class="${cls(s.change)}">${pct(s.change)}</b> ${dayWord(s)}`+fcTxt;
     else $('period').innerHTML=`<b class="${cls(ch)}">${pct(ch)}</b> ${view.win!=null&&daily?`in ${Math.round(span)} Tagen`:RANGE_WORD[range]}`+fcTxt;
-    $('legend').innerHTML=fc?`<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10${fcCov!=null?`; im Test ${num(fcCov*100,0)} % getroffen`:''}) <i class="key d"></i>Mitte`+(lvShow.length?' <i class="key r"></i>Widerstand <i class="key s"></i>Unterstützung':'')+(kiDrawn?' <i class="key ki"></i>KI-Plan':''):off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
+    $('legend').innerHTML=fc?`<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10${fcCov!=null?`; im Test ${num(fcCov*100,0)} % getroffen`:''}, gestrichelt) <i class="key d"></i>Mitte`+(lvShow.length?' <i class="key r"></i>Widerstand <i class="key s"></i>Unterstützung':'')+(kiDrawn?' <i class="key ki"></i>KI-Plan':''):off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
     const pan=$('pan');pan.hidden=!daily;
     if(daily){const atStart=startI<=0;$('panOlder').disabled=$('panBack').disabled=atStart;$('panNewer').disabled=$('panToday').disabled=off===0;$('panIn').disabled=win<=8;$('panOut').disabled=win>=base.length;
       $('panInfo').textContent=hist[s.ticker]?(off===0?'Wischen oder „Älter“ zeigt frühere Kurse':`${Math.round(off/(sevenDays(s)?365:252)*12)} Monate zurück`):'Lade alle Tageskurse…'}
@@ -715,9 +718,12 @@
   // ---------- outlook, analysis, expert panel
   function renderOutlook(){const s=current(),f=s?.forecast;
     if(!f){$('rangeText').textContent='—';$('trust').textContent='';['rangeLow','rangeHigh','pUp','pUpText','risk','riskText','monthText','monthSub'].forEach(id=>$(id).textContent='—');return}
-    $('rangeText').textContent=`${val(f.low,s)} und ${val(f.high,s)}`;$('rangeLow').textContent=pct(f.low_pct,0);$('rangeHigh').textContent=pct(f.high_pct,0);
+    const l50=f.low50??f.low,h50=f.high50??f.high,sp=f.high-f.low||1;
+    $('rangeText').textContent=`${val(l50,s)} und ${val(h50,s)}`;$('rangeLow').textContent=pct(f.low_pct,0);$('rangeHigh').textContent=pct(f.high_pct,0);
+    $('range80').textContent=`In 8 von 10 Fällen: ${val(f.low,s)} – ${val(f.high,s)} (ganzer Balken)`;
+    $('range50').style.left=`${(l50-f.low)/sp*100}%`;$('range50').style.width=`${(h50-l50)/sp*100}%`;
     const pos=(s.price-f.low)/(f.high-f.low)*100;$('rangeNow').style.left=`calc(${Math.max(2,Math.min(98,pos))}% - 1.5px)`;
-    $('trust').textContent=f.range_coverage!=null?`✓ So eine Schätzung stimmte bei ${s.name} bisher in ${Math.round(f.range_coverage*10)} von 10 Fällen.`:'';
+    $('trust').textContent=f.range_coverage!=null?`✓ Im Test lag ${s.name} in ${num(f.range_coverage*100,0)} % der Fälle im ganzen Bereich${f.range_coverage50!=null?` und in ${num(f.range_coverage50*100,0)} % im engen`:''}.`:'';
     {const parts=[],ev=f.event,imp=s.newsImportant||[];
      if(ev){const d=new Date(ev.guess*86400000).toLocaleDateString(L,{weekday:'short',day:'numeric',month:'numeric'});
        parts.push(`<p><strong>📅 ${ev.in_week?'In den nächsten Tagen':`Um den ${d}`} sind große Kursbewegungen wahrscheinlicher</strong>: Genau ein Jahr davor gab es eine ungewöhnlich große Bewegung (meist Quartalszahlen, die Firmen jedes Jahr in derselben Woche melden). ${ev.in_week?'Fällt in die nächsten 5 Tage: Der Bereich ist dafür breiter, weil solche Tage den Kurs oft stark bewegen.':'Der Monatsbereich berücksichtigt das bereits.'}</p>`)}
@@ -971,7 +977,7 @@ REGELN
   $('aiBtn').onclick=openAi;$('fsBtn').onclick=toggleFs;$('aiCopy').onclick=copyAi;$('aiOpen').onclick=()=>{navigator.clipboard?.writeText($('aiText').value).then(()=>showToast('Prompt kopiert – falls er in Claude fehlt: Strg+V')).catch(()=>{})};
   $('aiClose').onclick=()=>$('aiDlg').close();$('aiDlg').addEventListener('click',e=>{if(e.target===$('aiDlg'))$('aiDlg').close()});
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=24',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=25',{updateViaCache:'none'}).catch(()=>{});
   </script>
 
 </body>
