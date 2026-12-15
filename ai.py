@@ -1,6 +1,6 @@
 """Background AI analysis for marketRadar - runs in GitHub Actions, GitHub only, no account or key.
 
-Each asset gets a fresh analysis about once a day:
+Each asset gets a fresh analysis about every 12 hours:
   1. News are collected from Google News (thousands of sources, German and English, last 14 days)
      plus the Yahoo Finance headlines already loaded for the page.
   2. An open AI model runs on the GitHub Actions runner itself (llama.cpp, CPU; workflow ai.yml).
@@ -36,7 +36,7 @@ AI_URL = os.environ.get("AI_URL") or "http://127.0.0.1:8080/v1/chat/completions"
 AI_MODEL = os.environ.get("AI_MODEL") or "local"
 AI_KEY = os.environ.get("AI_KEY") or None
 AI_LABEL = os.environ.get("AI_LABEL") or AI_MODEL
-MAX_AGE_H = 20              # an analysis older than this is renewed
+MAX_AGE_H = 12              # an analysis older than this is renewed (about twice a day)
 FAIL_PAUSE_H = 3            # after a failed call, other assets come first for this long
 NEWS_DAYS = 14
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) marketRadar/2.1"
@@ -133,6 +133,12 @@ VORGEHEN
 2. Lies die marketRadar-Daten: Trend (1 Woche bis 1 Jahr), Abstand zu Hoch/Tief und 200-Tage-Schnitt, RSI, Schwankung, Widerstände/Unterstützungen, statistischer Prognosebereich. Wichtig: Der Bereich traf im 10-Jahres-Test in rund 8 von 10 Fällen; die Richtung ist statistisch kaum vorhersagbar.
 3. Wäge Bull- und Bear-Argumente ab. Prüfe Kursprognosen aus den Schlagzeilen gegen den statistischen Bereich: Liegt eine Prognose weit außerhalb, sag ehrlich, was dafür passieren müsste.
 4. Gib eine Einschätzung im Stil eines Analysten-Ratings, getrennt für kurzfristig (1–4 Wochen) und mittelfristig (6–12 Monate). Bei unklarer Lage: HALTEN mit niedriger Konfidenz statt eine Richtung zu erzwingen. „hoch“ nur bei klarer, mehrfach belegter Nachrichtenlage.
+5. Erstelle einen Handelsplan mit konkreten Kursmarken – NUR aus den marketRadar-Daten (Unterstützungen, Widerstände, Ränder des 5-Tage- und Monatsbereichs) oder Werten dazwischen, keine erfundenen Kursziele:
+   - Kaufzone (von–bis): an einer Unterstützung oder am unteren Rand des Bereichs, unter dem aktuellen Kurs. Nur bei KAUFEN darf sie bis an den aktuellen Kurs reichen.
+   - Ziel 1: nächster Widerstand oder oberer Rand des 5-Tage-Bereichs. Ziel 2: der Widerstand dahinter oder oberer Rand des Monatsbereichs (oder null).
+   - Stopp (Absicherung): knapp unter der nächsten Unterstützung unterhalb der Kaufzone bzw. unter dem unteren Rand des Monatsbereichs.
+   - Zeitpunkt: wann kaufen bzw. verkaufen (z. B. „bei Rücksetzer in die Kaufzone in den nächsten 1–3 Wochen“, „nach den Quartalszahlen am …“, „bei Anstieg auf Ziel 1 Gewinne mitnehmen“). Gültigkeit 5–30 Tage.
+   - Bei VERKAUFEN: Kaufzone ist eine deutlich tiefere Wiedereinstiegs-Zone; „verkauf_wann“ sagt, ob jetzt oder bei einer Erholung verkauft werden sollte.
 
 ANTWORT: nur ein JSON-Objekt, Felder in genau dieser Reihenfolge (erst Fakten sammeln, dann abwägen, zuletzt urteilen). Jeder Text kurz und konkret, keine Wiederholungen:
 {
@@ -146,6 +152,7 @@ ANTWORT: nur ein JSON-Objekt, Felder in genau dieser Reihenfolge (erst Fakten sa
  "szenarien": [ {"name": "positiv"|"neutral"|"negativ", "spanne": "Kursspanne in 1 Monat", "wahrscheinlichkeit": Zahl, "ausloeser": "1 Satz"} ]  (genau 3, Summe 100; Spannen am statistischen Monatsbereich orientieren, Abweichungen begründen),
  "kurzfristig": {"urteil": "KAUFEN"|"HALTEN"|"VERKAUFEN", "konfidenz": "niedrig"|"mittel"|"hoch", "begruendung": "2–3 Sätze", "aendert_sich_wenn": "1 Satz mit konkreter Marke oder Ereignis"},
  "mittelfristig": {"urteil": ..., "konfidenz": ..., "begruendung": ..., "aendert_sich_wenn": ...},
+ "handelsplan": {"kaufzone_von": Kurs, "kaufzone_bis": Kurs, "kauf_wann": "1 Satz", "ziel_1": Kurs, "ziel_2": Kurs oder null, "verkauf_wann": "1 Satz", "stopp": Kurs, "gueltig_tage": Zahl 5–30, "begruendung": "1–2 Sätze: woher die Marken kommen"},
  "stimmung": "positiv" | "gemischt" | "negativ" (Ton der Schlagzeilen),
  "fazit": "3–4 Sätze: Lage, wichtigster Treiber, Einschätzung kurz- und mittelfristig"
 }"""
@@ -202,6 +209,9 @@ SCHEMA = _obj({
                             "wahrscheinlichkeit": {"type": "integer"}, "ausloeser": _STR}), 3, 3),
     "kurzfristig": _RATING,
     "mittelfristig": _RATING,
+    "handelsplan": _obj({"kaufzone_von": {"type": "number"}, "kaufzone_bis": {"type": "number"}, "kauf_wann": _STR,
+                         "ziel_1": {"type": "number"}, "ziel_2": {"type": ["number", "null"]}, "verkauf_wann": _STR,
+                         "stopp": {"type": "number"}, "gueltig_tage": {"type": "integer"}, "begruendung": _STR}),
     "stimmung": _ENUM("positiv", "gemischt", "negativ"),
     "fazit": _STR,
 })
@@ -243,7 +253,35 @@ def call(messages: list[dict]) -> tuple[dict, dict]:
     return ans, info
 
 
-def clean(raw: dict, news: list[dict]) -> dict:
+def plan(raw: dict, price: float | None) -> dict | None:
+    """The trading plan, only if its levels make sense: buy zone below (or at) the price, targets above,
+    stop below the buy zone, everything within a plausible distance. Otherwise no plan is shown."""
+    p = raw.get("handelsplan")
+    if not isinstance(p, dict) or not price:
+        return None
+    def f(k):
+        v = p.get(k)
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+    lo, hi, t1, t2, st = f("kaufzone_von"), f("kaufzone_bis"), f("ziel_1"), f("ziel_2"), f("stopp")
+    if lo and hi and lo > hi:
+        lo, hi = hi, lo
+    if not (lo and hi and t1 and st):
+        return None
+    if not (0.6 * price <= lo and hi <= 1.03 * price and max(hi, price) * 1.002 < t1 <= 1.8 * price and 0.4 * price <= st < lo):
+        return None
+    if t2 and not (t1 < t2 <= 2.2 * price):
+        t2 = None
+    try:
+        days = int(p.get("gueltig_tage") or 21)
+    except (TypeError, ValueError):
+        days = 21
+    r = lambda x: None if x is None else float(f"{x:.6g}")
+    return {"kauf_von": r(lo), "kauf_bis": r(hi), "kauf_wann": str(p.get("kauf_wann", ""))[:220], "ziel_1": r(t1), "ziel_2": r(t2),
+            "verkauf_wann": str(p.get("verkauf_wann", ""))[:220], "stopp": r(st), "tage": min(30, max(5, days)),
+            "begruendung": str(p.get("begruendung", ""))[:300]}
+
+
+def clean(raw: dict, news: list[dict], price: float | None = None) -> dict:
     """Check the answer: known ratings only, references resolved to real links, nothing missing."""
     def ref(nr):
         try:
@@ -271,6 +309,7 @@ def clean(raw: dict, news: list[dict]) -> dict:
         "prognosen": [{**ref(x.get("nr")), "aussage": str(x.get("aussage", ""))[:200], "glaubwuerdigkeit": x.get("glaubwuerdigkeit", "niedrig"),
                        "kommentar": str(x.get("kommentar", ""))[:300]} for x in (raw.get("prognosen") or []) if isinstance(x, dict) and x.get("aussage")][:5],
         "szenarien": [], "kurzfristig": rating(raw.get("kurzfristig")), "mittelfristig": rating(raw.get("mittelfristig")),
+        "plan": plan(raw, price),
     }
     sc = [x for x in (raw.get("szenarien") or []) if isinstance(x, dict)][:3]
     tot = sum(float(x.get("wahrscheinlichkeit") or 0) for x in sc) or 1
@@ -292,9 +331,10 @@ def _due(stock: dict, prev: dict | None, now: datetime) -> float:
     return age
 
 
-def run(stocks: list[dict], store: dict, minutes: float = 50, log=print, only: list[str] | None = None) -> int:
+def run(stocks: list[dict], store: dict, minutes: float = 50, log=print, only: list[str] | None = None) -> dict:
     """Renew the most outdated analyses until `minutes` are used up. `store` is changed in place.
-    Returns how many assets are still due afterwards."""
+    Returns counts: done, failed, left (still due afterwards; 0 after repeated failures, so the
+    workflow waits instead of starting again at once)."""
     store.setdefault("by", {})
     store.setdefault("hist", [])
     fails = store.setdefault("fail", {})
@@ -311,7 +351,7 @@ def run(stocks: list[dict], store: dict, minutes: float = 50, log=print, only: l
         due = sorted(((_due(s, store["by"].get(s["ticker"]), now), s) for s in stocks
                       if s.get("price") and not recently_failed(s["ticker"])), key=lambda x: -x[0])
         todo = [s for d, s in due if d > 0]
-    durations, streak, handled = [], 0, 0
+    durations, streak, handled, done, failed, broken = [], 0, 0, 0, 0, False
     for s in todo:
         avg = sum(durations) / len(durations) if durations else 300
         if time.time() - t0 + 1.15 * avg > minutes * 60:
@@ -326,24 +366,32 @@ def run(stocks: list[dict], store: dict, minutes: float = 50, log=print, only: l
             log(f"AI error for {s['ticker']}: {e}")
             fails[s["ticker"]] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             streak += 1
+            failed += 1
             if streak >= 3:
                 log("AI stopped: 3 failures in a row")
+                broken = True
                 break
             continue
         streak = 0
+        done += 1
         durations.append(time.time() - t1)
         fails.pop(s["ticker"], None)
         at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        a = clean(res, news)
+        a = clean(res, news, s["price"])
         a.update({"at": at, "model": AI_LABEL, "price": s["price"], "n_news": len(news),
                   "sources": len({n["source"] for n in news}), "ticker": s["ticker"], "name": s["name"]})
         store["by"][s["ticker"]] = a
-        store["hist"].append({"t": s["ticker"], "at": at, "price": s["price"],
-                              "short": a["kurzfristig"]["urteil"], "mid": a["mittelfristig"]["urteil"], "conf": a["kurzfristig"]["konfidenz"]})
+        h = {"t": s["ticker"], "at": at, "price": s["price"],
+             "short": a["kurzfristig"]["urteil"], "mid": a["mittelfristig"]["urteil"], "conf": a["kurzfristig"]["konfidenz"]}
+        if a["plan"]:
+            pl = a["plan"]
+            h["plan"] = [pl["kauf_von"], pl["kauf_bis"], pl["ziel_1"], pl["stopp"], pl["tage"]]
+        store["hist"].append(h)
         log(f"AI analysis {s['ticker']}: {a['kurzfristig']['urteil']} / {a['mittelfristig']['urteil']} "
-            f"({len(news)} headlines, {durations[-1]:.0f} s, {info['prompt_tokens']} in / {info['answer_tokens']} out tokens, {info['tok_s']} tok/s)")
+            f"(plan {'ok' if a['plan'] else 'none'}, {len(news)} headlines, {durations[-1]:.0f} s, {info['prompt_tokens']} in / {info['answer_tokens']} out tokens, {info['tok_s']} tok/s)")
     store["hist"] = store["hist"][-6000:]
-    return 0 if only else max(0, len(todo) - handled)
+    left = 0 if (only or broken) else max(0, len(todo) - handled)
+    return {"done": done, "failed": failed, "left": left}
 
 
 def score(store: dict, closes: dict[str, tuple[list[int], list[float]]], bars: int = 5) -> dict:
@@ -366,13 +414,64 @@ def score(store: dict, closes: dict[str, tuple[list[int], list[float]]], bars: i
     summ = lambda v: {"n": len(v), "up": round(sum(x > 0 for x in v) / len(v), 3) if v else None,
                       "avg": round(sum(v) / len(v) * 100, 2) if v else None}
     allv = [x for v in res.values() for x in v]
-    return {"bars": bars, "all": summ(allv), **{r.lower(): summ(v) for r, v in res.items()}}
+    return {"bars": bars, "all": summ(allv), **{r.lower(): summ(v) for r, v in res.items()}, "plan": score_plans(store, closes)}
+
+
+def score_plans(store: dict, closes: dict[str, tuple[list[int], list[float]]]) -> dict:
+    """Trading plans, checked with daily closes: was the buy zone reached within the validity, and
+    after buying there - did the price reach target 1 or the stop first? Open plans do not count yet."""
+    seen, n, entered, target, stop, rets = set(), 0, 0, 0, 0, []
+    for h in store.get("hist", []):
+        pl = h.get("plan")
+        day = int(datetime.fromisoformat(h["at"]).timestamp() // 86400)
+        if not pl or (h["t"], day) in seen or h["t"] not in closes:
+            continue
+        seen.add((h["t"], day))
+        lo, hi, t1, st, dur = pl
+        days, c = closes[h["t"]]
+        end = day + dur
+        i0 = bisect_right(days, day)
+        window = [(d, x) for d, x in zip(days[i0:], c[i0:]) if d <= end]
+        k = next((j for j, (_, x) in enumerate(window) if x <= hi), None)
+        if k is None:
+            if days and days[-1] >= end:
+                n += 1                       # validity over, buy zone never reached
+            continue
+        entry = window[k][1]
+        out = None
+        for d, x in window[k + 1:]:
+            if x <= st:
+                out = ("stop", x)
+                break
+            if x >= t1:
+                out = ("target", x)
+                break
+        if out is None and days[-1] < end:
+            continue                         # still running
+        n += 1
+        entered += 1
+        if out and out[0] == "target":
+            target += 1
+        elif out:
+            stop += 1
+        last = out[1] if out else window[-1][1]
+        rets.append(last / entry - 1)
+    pc = lambda a, b: round(a / b, 3) if b else None
+    return {"n": n, "entered": pc(entered, n), "target": pc(target, entered), "stop": pc(stop, entered),
+            "avg": round(sum(rets) / len(rets) * 100, 2) if rets else None, "n_entered": entered}
 
 
 def summary(a: dict) -> dict:
     """Small part for the overview (the full analysis is a separate file)."""
-    return {"at": a["at"], "short": a["kurzfristig"]["urteil"], "mid": a["mittelfristig"]["urteil"],
-            "conf": a["kurzfristig"]["konfidenz"], "confMid": a["mittelfristig"]["konfidenz"], "mood": a.get("stimmung")}
+    out = {"at": a["at"], "short": a["kurzfristig"]["urteil"], "mid": a["mittelfristig"]["urteil"],
+           "conf": a["kurzfristig"]["konfidenz"], "confMid": a["mittelfristig"]["konfidenz"], "mood": a.get("stimmung")}
+    pl = a.get("plan")
+    if pl:
+        until = datetime.fromisoformat(a["at"]) + timedelta(days=pl["tage"])
+        if until > datetime.now(timezone.utc):           # expired plans are not drawn any more
+            out["plan"] = {"buy": [pl["kauf_von"], pl["kauf_bis"]], "t1": pl["ziel_1"], "t2": pl.get("ziel_2"),
+                           "stop": pl["stopp"], "until": until.date().isoformat()}
+    return out
 
 
 def main() -> None:
@@ -391,13 +490,13 @@ def main() -> None:
     except ValueError:
         store = {}
     only = [t.strip() for t in args.only.split(",") if t.strip()] or None
-    left = run(ov["stocks"], store, minutes=args.minutes, only=only)
+    res = run(ov["stocks"], store, minutes=args.minutes, only=only)
     store_file.parent.mkdir(parents=True, exist_ok=True)
     store_file.write_text(json.dumps(store, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"still due: {left}")
+    print(f"AI run: {res['done']} analysed, {res['failed']} failed, {res['left']} still due")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-            f.write(f"due={left}\n")
+            f.write(f"due={res['left']}\n")
     if args.print and only:
         for t in only:
             if t in store["by"]:

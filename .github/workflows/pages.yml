@@ -5,7 +5,8 @@
 #   - about every 5 minutes while European or US markets are open (Mon–Fri ~07:00–21:30 UTC)
 #   - about every 20 minutes otherwise (crypto trades 24/7)
 # The schedule below only restarts the chain if it ever breaks.
-# Model and saved forecasts are kept as JSON on the `data` branch.
+# Model and saved forecasts are kept as JSON on the `data` branch. The AI analyses come from the
+# separate workflow ai.yml (branch `ai`) and are only read here.
 name: Update marketRadar
 
 on:
@@ -20,7 +21,6 @@ permissions:
   pages: write
   id-token: write
   actions: write
-  models: read
 
 concurrency:
   group: marktradar
@@ -52,10 +52,19 @@ jobs:
             echo "No saved state yet - starting fresh."
           fi
 
-      - name: Load data, forecast, AI analysis, build site
+      - name: Get the latest AI analyses
+        run: |
+          mkdir -p ai_state
+          if git fetch --depth=1 origin ai; then
+            git archive FETCH_HEAD | tar -x -C ai_state
+          else
+            echo "No AI analyses yet."
+          fi
+
+      - name: Load data, forecast, build site
         id: build
         env:
-          GH_MODELS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AI_STORE: ai_state/ai.json
         run: python server.py --build site --state state
 
       - name: Save state
@@ -63,7 +72,7 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd state
-          rm -f _build.sqlite3
+          rm -f _build.sqlite3 ai.json
           git init -q -b data
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

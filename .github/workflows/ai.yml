@@ -1,0 +1,123 @@
+# Background AI analysis for marketRadar (Kaufen / Halten / Verkaufen from the latest news).
+#
+# An open AI model runs on the GitHub runner itself (llama.cpp on the CPU): free for public
+# repositories, no account and no key. Each run renews the oldest analyses (each asset about every
+# 12 hours) for up to ~45 minutes and saves them on the `ai` branch; the site update (pages.yml) reads
+# them from there. GitHub Models, used before, was retired by GitHub on 30 July 2026.
+#
+# Like the site update, every run starts the next one itself (GitHub's timer is unreliable):
+# right away while assets are still due, otherwise after about 30 minutes.
+name: AI analysis
+
+on:
+  schedule:
+    - cron: "40 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Analyse only these tickers now (comma-separated, for tests)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: marktradar-ai
+  cancel-in-progress: false
+
+env:
+  LLAMA_TAG: b13331
+  MODEL_URL: https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf
+  AI_LABEL: Gemma 4 E4B (offenes Modell von Google, läuft bei GitHub)
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - name: Note start time
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Restore AI results
+        run: |
+          mkdir -p ai_state
+          if git fetch --depth=1 origin ai; then
+            git archive FETCH_HEAD | tar -x -C ai_state
+          else
+            echo "No AI results yet - starting fresh."
+          fi
+
+      - name: Cache model and llama.cpp
+        uses: actions/cache@v6
+        with:
+          path: ~/llm
+          key: llm-${{ env.LLAMA_TAG }}-${{ env.MODEL_URL }}
+
+      - name: Get llama.cpp and model (only when not cached)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p ~/llm && cd ~/llm
+          if ! find . -name llama-server -type f | grep -q .; then
+            gh release download "$LLAMA_TAG" --repo ggml-org/llama.cpp --pattern "llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz"
+            tar -xzf "llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz" && rm -f ./*.tar.gz
+          fi
+          if [ ! -s model.gguf ]; then
+            curl -sSfL --retry 3 -o model.gguf "$MODEL_URL"
+          fi
+          du -sh ~/llm
+
+      - name: Start the AI model
+        run: |
+          srv=$(find ~/llm -name llama-server -type f | head -1); cd "$(dirname "$srv")"
+          nohup ./llama-server -m ~/llm/model.gguf -c 8192 -np 1 -t "$(nproc)" --port 8080 > ~/llm/server.log 2>&1 &
+          for i in $(seq 1 150); do curl -sf http://127.0.0.1:8080/health >/dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:8080/health || { tail -30 ~/llm/server.log; exit 1; }
+
+      - name: Analyse
+        id: ai
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          python ai.py --overview "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/api/overview" \
+            --store ai_state/ai.json --minutes 45 ${ONLY:+--only "$ONLY"}
+
+      - name: Save AI results
+        if: ${{ !cancelled() && hashFiles('ai_state/ai.json') != '' }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd ai_state
+          git init -q -b ai
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "AI analyses $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do
+            git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:ai && break
+            sleep 10
+          done
+
+      - name: Start the next run
+        if: ${{ !cancelled() && !inputs.only }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DUE: ${{ steps.ai.outputs.due }}
+        run: |
+          if [ "${DUE:-0}" -gt 0 ]; then
+            echo "${DUE} assets still due - next run now"
+          else
+            wait=$(( 1800 - ($(date +%s) - STARTED) ))
+            if [ "$wait" -gt 0 ]; then echo "Next run in ${wait}s"; sleep "$wait"; fi
+          fi
+          gh workflow run ai.yml --repo "$GITHUB_REPOSITORY" --ref main
+          # Keeps the backup schedule alive (GitHub pauses schedules after 60 days without activity).
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/ai.yml/enable" >/dev/null || true

@@ -64,6 +64,19 @@ v2.1 derived the daily bands from the 5-day range, so the inner “likely” ban
 
 **News.** Yahoo Finance RSS headlines are re-read on every run and get a weighted keyword/phrase sentiment with simple negation handling. The mood is shown in the Kurs-Check but is not used by the range model, because there is no free historical news archive to prove that it helps. Instead it is tested live: the mood is stored with every forecast and, after five trading days, the app reports how often prices rose after positive vs. negative headlines. News still reaches the forecast indirectly: when news moves the price or widens today's high–low range, the next run (≈5 min later) widens the range accordingly.
 
+**AI analysis (background, buy / hold / sell with a trading plan).** An open AI model reads the latest news and writes an analysis for every asset. It runs in its own workflow (`.github/workflows/ai.yml`, code in `ai.py`) on the GitHub Actions runner itself: [llama.cpp](https://github.com/ggml-org/llama.cpp) on the CPU with Google's open model **Gemma 4 E4B** (Apache 2.0, 4-bit, ≈4.6 GB, cached between runs). It is free for public repositories and needs no account or key. GitHub Models, the first choice, was retired by GitHub on 30 July 2026.
+
+For each asset the AI collects up to 30 headlines from the last 14 days from Google News (German and English searches, many sources) and Yahoo Finance. It gives them to the model together with the marketRadar figures (price, returns, volatility, 80 % range, tendency and its measured hit rate, support/resistance, expected company news). The model must use only these headlines plus clearly marked background knowledge and cite every news item by number (resolved to the real source link). Its answer has to follow a fixed JSON schema that the model server enforces. The answer covers:
+- what is new, the current situation, and arguments for and against
+- upcoming dates and a check of circulating price predictions
+- risks and three scenarios
+- KAUFEN / HALTEN / VERKAUFEN with confidence, for the short term (1–4 weeks) and the medium term (6–12 months)
+- a **trading plan**: a buy zone, target 1 and 2 (sell), a stop, when to buy or sell, and how long the plan is valid (5–30 days)
+
+The plan's levels must come from the marketRadar data (support/resistance, range edges). `ai.py` checks them: the buy zone must lie at or below the price, the targets above it, and the stop below the buy zone, all at plausible distances. Otherwise no plan is shown. Model comparison on the runner (4 CPU cores, Dec 2026, same 3 assets): Gemma 4 E4B and Qwen 3.5 4B take ≈5 minutes per analysis and give usable German analyses with correct references; Gemma 4 12B takes over 12 minutes and is too slow for 44 assets. One pass over all assets takes ≈4 hours. Each asset is renewed about every 12 hours (stock analyses are not renewed on weekends). Every run starts the next one, and results are saved on the `ai` branch, which the site update reads. The page shows the rating on the 🤖 button and draws the plan in the chart (green buy zone, blue sell line, red stop; switchable in expert mode). The full analysis opens in a dialog. The dialog also holds a very detailed prompt for your own analysis with live web search (e.g. in Claude).
+
+**The AI is tested like the model.** Every rating and plan is stored with the price at that time (`ai.json` on the `ai` branch). After 5 trading days the page reports how often prices rose after KAUFEN vs. HALTEN vs. VERKAUFEN, and the average return. After a plan's validity ends it reports how often the buy zone was reached and, after buying there, whether target 1 or the stop came first (daily closes), with the average result. A small AI reading headlines has no proven edge over the market. Its ratings and price levels are an opinion summary, not a forecast and not investment advice.
+
 ## API
 
 - `GET /api/overview` – prices, trading state per asset, key figures (returns 1W–5Y, RSI, MACD, averages, volatility, drawdown, beta), last month and intraday chart data, forecasts, news, model metrics and track record (`?force=1` triggers a refresh). Key figures are computed on the server from the full daily history; longer charts load `/api/history` on demand.
@@ -71,6 +84,7 @@ v2.1 derived the daily bands from the 5-day range, so the inner “likely” ban
 - `GET /api/model` – full walk-forward metrics including per-stock and per-horizon results
 - `GET /api/live/<TICKER>.json` – every recalculated forecast of the last 48 hours (time, price, up-probability, 80 % range low/mid/high)
 - `GET /api/history/<TICKER>.json` – all daily closes of one asset (non-alphanumeric characters replaced by `_`)
+- `GET /api/ai/<TICKER>.json` – the latest AI analysis of one asset (static site only; same file naming)
 - `GET /api/health` – refresh status
 
 ## iPhone and notifications
@@ -81,4 +95,4 @@ The page is installable as a PWA. For the iPhone the server must be reachable on
 
 Prices may be delayed, incomplete or temporarily unavailable. This is an experimental learning project; backtest results do not guarantee future accuracy and nothing here is investment advice.
 
-Prices come from Yahoo Finance's chart endpoint and headlines from Yahoo Finance RSS. Before public or commercial redistribution, review Yahoo's terms and the display and redistribution rights for the market data and news.
+Prices come from Yahoo Finance's chart endpoint and headlines from Yahoo Finance RSS and Google News RSS; the AI analysis uses the open model Gemma 4 E4B (Apache 2.0) via llama.cpp. Before public or commercial redistribution, review Yahoo's terms and the display and redistribution rights for the market data and news.

@@ -106,6 +106,15 @@
     .fibband{fill:var(--fibc);opacity:.05}.fibband.alt{opacity:.11}.fibdiag{fill:none;stroke:var(--fibc);stroke-width:1.4;stroke-dasharray:2 4;opacity:.9}.fibp{fill:var(--fibc);stroke:var(--panel);stroke-width:1.5}
     .inl{position:absolute;transform:translate(4px,-50%);font-size:10px;font-weight:700;pointer-events:none;white-space:nowrap;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--panel) 88%,transparent);line-height:1.35}
     .inl.s50{color:var(--blue)}.inl.s200{color:var(--violet)}.inl.bb{color:var(--muted);font-weight:600}.inl.fibt{color:var(--fibc);font-weight:600}.inl.fibt.kf{font-weight:800}.inl.rt{transform:translate(calc(-100% - 4px),-50%)}.inl.fibt.name{font-size:10.5px;font-weight:800;border:1px solid color-mix(in srgb,var(--fibc) 40%,transparent)}
+    .kiz{fill:var(--green);opacity:.14}.kil{fill:none;stroke-width:1.7}.kil.t{stroke:var(--blue);stroke-dasharray:7 4}.kil.st{stroke:var(--red);stroke-dasharray:2 3}
+    .inl.ki{font-weight:800;font-size:10.5px;border:1px solid color-mix(in srgb,currentColor 45%,transparent)}.inl.ki.b{color:var(--green-ink)}.inl.ki.t{color:var(--blue)}.inl.ki.st{color:var(--red-ink)}
+    .key.ki{background:color-mix(in srgb,var(--green) 30%,transparent);border:1px solid var(--green);margin-left:8px}
+    .aiplan{border:1px solid var(--line);border-radius:12px;padding:6px 12px 10px;background:var(--panel-2);margin:8px 0 4px}
+    .aiplan .pl{display:grid;grid-template-columns:150px auto 1fr;gap:0 10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}.aiplan .pl:last-of-type{border-bottom:0}
+    .aiplan .pl span{font-size:12px;color:var(--muted);font-weight:700}.aiplan .pl b{font-size:15px;font-weight:850;white-space:nowrap}.aiplan .pl em{font-style:normal;font-size:12px;color:var(--muted)}
+    .aiplan .pl small{grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:2px}.aiplan .pl.b b{color:var(--green-ink)}.aiplan .pl.t b{color:var(--blue)}.aiplan .pl.st b{color:var(--red-ink)}
+    .aiplan .plnote{font-size:11.5px!important;color:var(--muted)!important;margin:6px 0 0!important}
+    @media(max-width:560px){.aiplan .pl{grid-template-columns:1fr auto}.aiplan .pl em{grid-column:1/-1}}
     .inl.exp{transform:translate(-50%,-50%);font-size:10.5px;font-weight:800}.inl.exp.up{color:var(--green-ink)}.inl.exp.down{color:var(--red-ink)}
     .inl.tlt{transform:translate(-50%,-50%);font-size:10.5px}.inl.tlt.up{color:var(--green-ink)}.inl.tlt.down{color:var(--red-ink)}
     .key.r{height:0;width:14px;background:none;border-top:2px dashed var(--red);margin-left:8px}.key.s{height:0;width:14px;background:none;border-top:2px dashed var(--green);margin-left:8px}
@@ -286,6 +295,7 @@
           <label><input type="checkbox" data-ov="lv"><i style="background:var(--red)"></i>Widerstand / Unterstützung</label>
           <label><input type="checkbox" data-ov="tl"><i style="background:var(--gold)"></i>Trendlinien</label>
           <label><input type="checkbox" data-ov="fib"><i style="background:var(--muted)"></i>Fibonacci</label>
+          <label><input type="checkbox" data-ov="ki"><i style="background:var(--green)"></i>KI-Kauf/Verkauf</label>
         </div>
         <div class="chart" id="chart" role="img" aria-label="Kursverlauf"><div class="chart-empty">Daten werden geladen…</div></div>
         <div class="xlabels" id="xlabels"></div>
@@ -447,7 +457,7 @@
 
 
   // ---------- price levels, trend lines, Fibonacci
-  const OVDEF={s50:false,s200:true,bb:false,lv:true,tl:true,fib:false};
+  const OVDEF={s50:false,s200:true,bb:false,lv:true,tl:true,fib:false,ki:true};
   const ovOn=k=>ov[k]??OVDEF[k];
   const LVTAG={'52w-high':'52-Wochen-Hoch','52w-low':'52-Wochen-Tief','10d-high':'Hoch der letzten Tage','10d-low':'Tief der letzten Tage'};
   // Simple mode: the nearest resistance and support. Expert mode: all levels (switchable).
@@ -521,6 +531,8 @@
     const vals=pts.map(p=>p[1]);let all=[...vals];if(fc)fut.forEach(f=>all.push(f.low,f.high));Object.values(ovs).forEach(a=>a.forEach(v=>v!=null&&all.push(v)));
     let min=Math.min(...all),max=Math.max(...all);
     const lvShow=off===0?chartLevels(s):[];{const span=max-min||1;for(const l of lvShow.filter(l=>l.near))if(l.p>max&&l.p-max<span*.6)max=l.p;else if(l.p<min&&min-l.p<span*.6)min=l.p}
+    // the AI's trading plan (buy zone, target, stop) in the forecast area, while it is valid
+    const kp=off===0&&fc&&ovOn('ki')?s.ai?.plan:null;if(kp){const span=max-min||1;for(const v of[kp.buy[0],kp.t1,kp.stop])if(v>max&&v-max<span*.6)max=v;else if(v<min&&min-v<span*.6)min=v}
     const pad=(max-min)*.07||1;min-=pad;max+=pad;
     const w=720,h=260,split=fc?SPLIT[range]:null,X=i=>split==null?i*w/Math.max(1,n):(i<=last?i/Math.max(1,last)*split*w:(split+(i-last)/fut.length*(1-split))*w),Y=v=>h-10-(v-min)/(max-min)*(h-26);
     const up=vals[last]>=vals[0],color=up?css('--green'):css('--red');
@@ -549,6 +561,11 @@
     for(const l of (fibOn?lvShow.filter(l=>l.near):lvShow)){if(!inView(l.p))continue;const y=Y(l.p).toFixed(1),r=l.side==='R';
       svgLv+=`<path class="lv ${r?'r':'s'}${l.touches>=3||l.tag==='52w-high'||l.tag==='52w-low'?' strong':''}" vector-effect="non-scaling-stroke" d="M0 ${y}H${xEnd.toFixed(1)}"/>`;
       labs.push({y:Y(l.p),c:`lvlab ${r?'r':'s'}`,t:`${r?'Widerstand':'Unterstützung'} ${val(l.p,s)}`})}
+    let kiDrawn=false;if(kp){const x0=lx,x1=xEnd,wd=(x1-x0).toFixed(1);
+      if(kp.buy[1]>min&&kp.buy[0]<max){const ya=Y(Math.min(kp.buy[1],max)),yb=Y(Math.max(kp.buy[0],min));kiDrawn=true;
+        svgLv+=`<rect class="kiz" x="${x0.toFixed(1)}" y="${ya.toFixed(1)}" width="${wd}" height="${Math.max(1.5,yb-ya).toFixed(1)}"/>`;inl.push({x:x0,y:(ya+yb)/2,c:'inl ki b',t:`KI: kaufen ≤ ${val(kp.buy[1],s)}`})}
+      for(const[v,c,t]of[[kp.t1,'t',`KI: verkaufen ≥ ${val(kp.t1,s)}`],[kp.stop,'st',`KI: Stopp < ${val(kp.stop,s)}`]]){if(!inView(v))continue;const y=Y(v);kiDrawn=true;
+        svgLv+=`<path class="kil ${c}" vector-effect="non-scaling-stroke" d="M${x0.toFixed(1)} ${y.toFixed(1)}H${x1.toFixed(1)}"/>`;inl.push({x:x0,y:y+(c==='st'?9:-9),c:`inl ki ${c}`,t})}}
     if(mode==='expert'&&ovOn('tl')&&pts.length>=20){for(const tl of trendLines(vals)){if(fibOn&&tl.broken)continue;const y1=tl.v1+tl.slope*(last-tl.i1);
       const nEnd=fc?n:last,yE=tl.v1+tl.slope*(nEnd-tl.i1),cl=`tl ${tl.up?'up':'down'}${tl.broken?' broken':''}`;
       svgLv+=`<path class="${cl}" vector-effect="non-scaling-stroke" d="M${X(tl.i1).toFixed(1)} ${Y(tl.v1).toFixed(1)}L${X(last).toFixed(1)} ${Y(y1).toFixed(1)}"/>`;
@@ -564,7 +581,7 @@
      labs.forEach(l=>boxes.push(box(lx*sx-tw(l.t),lx*sx,l.y)));
      if(fut.length){const e=fut[fut.length-1];[e.high,e.mid,e.low].forEach(v=>boxes.push(box(X(n)*sx-95,X(n)*sx+2,Y(v))));
        const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)];boxes.push(box(X(last+fm.k)*sx-55,X(last+fm.k)*sx+55,Y(fm.mid)-12))}
-     const pri=l=>/\bkf\b/.test(l.c)?3:/fibt|tlt/.test(l.c)?2:1,place=(l,y)=>{const wd=tw(l.t),x=l.x*sx,c=/tlt|name/.test(l.c)&&!/rt/.test(l.c)&&/tlt/.test(l.c);
+     const pri=l=>/\bki\b/.test(l.c)?4:/\bkf\b/.test(l.c)?3:/fibt|tlt/.test(l.c)?2:1,place=(l,y)=>{const wd=tw(l.t),x=l.x*sx,c=/tlt|name/.test(l.c)&&!/rt/.test(l.c)&&/tlt/.test(l.c);
        const x1=c?x-wd/2:/\brt\b/.test(l.c)?x-4-wd:x+4;return box(x1,x1+wd,y)};
      const kept=[];[...inl].sort((p,q)=>pri(q)-pri(p)).forEach(l=>{for(const dy of[0,-12,12]){const y=l.y+dy;if(y<6||y>h-6)continue;const b=place(l,y);if(!hit(b)){boxes.push(b);kept.push({...l,y});return}}});
      inl.length=0;inl.push(...kept)}
@@ -591,7 +608,7 @@
     else if(range==='PROG'){const ti=tendInfo(fc);$('period').innerHTML=ti.even?`Richtung: <b>↔ offen</b> (${Math.round(fc.p_up*100)} : ${100-Math.round(fc.p_up*100)}) · Mitte ≈ ${val(fc.mid,s)}`:`Tendenz: <b class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word} (${ti.pct} %)</b> · Mitte ≈ ${val(fc.mid,s)}`}
     else if(range==='1T')$('period').innerHTML=`<b class="${cls(s.change)}">${pct(s.change)}</b> ${dayWord(s)}`;
     else $('period').innerHTML=`<b class="${cls(ch)}">${pct(ch)}</b> ${view.win!=null&&daily?`in ${Math.round(span)} Tagen`:RANGE_WORD[range]}`;
-    $('legend').innerHTML=fc?'<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10) <i class="key d"></i>Mitte'+(lvShow.length?' <i class="key r"></i>Widerstand <i class="key s"></i>Unterstützung':''):off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
+    $('legend').innerHTML=fc?'<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10) <i class="key d"></i>Mitte'+(lvShow.length?' <i class="key r"></i>Widerstand <i class="key s"></i>Unterstützung':'')+(kiDrawn?' <i class="key ki"></i>KI-Plan':''):off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
     const pan=$('pan');pan.hidden=!daily;
     if(daily){const atStart=startI<=0;$('panOlder').disabled=$('panBack').disabled=atStart;$('panNewer').disabled=$('panToday').disabled=off===0;$('panIn').disabled=win<=8;$('panOut').disabled=win>=base.length;
       $('panInfo').textContent=hist[s.ticker]?(off===0?'Wischen oder „Älter“ zeigt frühere Kurse':`${Math.round(off/(sevenDays(s)?365:252)*12)} Monate zurück`):'Lade alle Tageskurse…'}
@@ -870,14 +887,27 @@ REGELN
   const RATE={KAUFEN:'up',VERKAUFEN:'down',HALTEN:'hold'},WIRK={positiv:['▲','up'],negativ:['▼','down'],neutral:['●','']};
   function aiAge(iso){const h=(Date.now()-new Date(iso))/36e5;return h<1?'vor weniger als 1 Std.':h<36?`vor ${Math.round(h)} Std.`:`vor ${Math.round(h/24)} Tagen`}
   function aiSrc(x){return x.quelle?` <small class="muted">${x.link?`<a href="${safeUrl(x.link)}" target="_blank" rel="noopener noreferrer">${esc(x.quelle)}</a>`:esc(x.quelle)}${x.datum?` · ${esc(new Date(x.datum).toLocaleDateString(L,{day:'numeric',month:'numeric'}))}`:''}</small>`:''}
-  function aiTrackText(){const t=data?.aiTrack;if(!t||!t.all?.n)return'Bilanz der KI: Jede Einschätzung wird mit dem Kurs gespeichert und nach 5 Handelstagen geprüft – die Auswertung füllt sich in den nächsten Tagen.';
+  function aiPlanTrack(){const p=data?.aiTrack?.plan;if(!p?.n)return' Handelspläne werden nach Ablauf ihrer Gültigkeit geprüft (Kaufzone erreicht? danach zuerst Ziel 1 oder Stopp?).';
+    return` Handelspläne (${p.n} abgeschlossen): Kaufzone erreicht in ${Math.round(p.entered*100)} %${p.n_entered?`; danach zuerst Ziel 1 in ${Math.round(p.target*100)} %, zuerst Stopp in ${Math.round(p.stop*100)} %, Ø Ergebnis ab Kauf ${pct(p.avg,1)}`:''}.`}
+  function aiTrackText(){const t=data?.aiTrack;if(!t||!t.all?.n)return'Bilanz der KI: Jede Einschätzung wird mit dem Kurs gespeichert und nach 5 Handelstagen geprüft – die Auswertung füllt sich in den nächsten Tagen.'+aiPlanTrack();
     const r=(k,w)=>t[k]?.n?`nach ${w} ${t[k].up!=null?`stieg der Kurs in ${Math.round(t[k].up*100)} %`:''} von ${t[k].n} Fällen (Ø ${pct(t[k].avg,1)})`:'';
-    return`Bilanz der KI (Kurs 5 Handelstage später): ${[r('kaufen','KAUFEN'),r('halten','HALTEN'),r('verkaufen','VERKAUFEN')].filter(Boolean).join('; ')}. Zum Vergleich alle Fälle: gestiegen in ${Math.round(t.all.up*100)} %. Nur wenn KAUFEN deutlich öfter steigt als VERKAUFEN, hat die KI echten Nutzen.`}
+    return`Bilanz der KI (Kurs 5 Handelstage später): ${[r('kaufen','KAUFEN'),r('halten','HALTEN'),r('verkaufen','VERKAUFEN')].filter(Boolean).join('; ')}. Zum Vergleich alle Fälle: gestiegen in ${Math.round(t.all.up*100)} %. Nur wenn KAUFEN deutlich öfter steigt als VERKAUFEN, hat die KI echten Nutzen.`+aiPlanTrack()}
+  // the AI's trading plan: levels relative to the current price plus the statistical chance (5 trading days)
+  function aiPlan(a,s){const p=a.plan;if(!p)return'';const P=s.price,f=s.forecast,d=x=>pct((x/P-1)*100,0),until=new Date(new Date(a.at).getTime()+p.tage*864e5);
+    const ch=(x,above)=>f?Math.round((above?chanceAbove(f,x):1-chanceAbove(f,x))*100):null,expired=until<new Date();
+    const row=(c,t,v,sub,txt)=>`<div class="pl ${c}"><span>${t}</span><b class="num">${v}</b><em>${sub}</em>${txt?`<small>${esc(txt)}</small>`:''}</div>`;
+    const cb=ch(p.kauf_bis,false),ct=ch(p.ziel_1,true),cs=ch(p.stopp,false);
+    return`<h4>Handelsplan der KI ${expired?'<span class="chip neg">abgelaufen</span>':`<span class="chip">gültig bis ${until.toLocaleDateString(L,{day:'numeric',month:'short'})}</span>`}</h4><div class="aiplan">
+      ${row('b','Kaufen in der Zone',`${val(p.kauf_von,s)} – ${val(p.kauf_bis,s)}`,`${d(p.kauf_von)} bis ${d(p.kauf_bis)}`,p.kauf_wann)}
+      ${row('t','Verkaufen bei Ziel 1',val(p.ziel_1,s),d(p.ziel_1),p.verkauf_wann)}
+      ${p.ziel_2?row('t','Ziel 2',val(p.ziel_2,s),d(p.ziel_2),''):''}
+      ${row('st','Absichern (Stopp)',val(p.stopp,s),d(p.stopp),'Schließt der Kurs darunter, ist der Plan gescheitert – verkaufen, um größere Verluste zu begrenzen.')}
+      <p class="plnote">${p.begruendung?esc(p.begruendung)+' · ':''}${cb!=null?`Laut Prognosemodell schließt der Kurs in 5 Handelstagen mit ${cb} % in oder unter der Kaufzone, mit ${ct} % über Ziel 1 und mit ${cs} % unter dem Stopp.`:''} Abstände zum aktuellen Kurs ${val(P,s)}.</p></div>`}
   function renderAi(a,s){const box=(k,t)=>{const r=a[k];return`<div class="airate ${RATE[r.urteil]||''}"><span>${t}</span><b>${r.urteil}</b><small>Konfidenz ${esc(r.konfidenz)}</small></div>`};
     const li=(arr,f)=>arr?.length?`<ul>${arr.map(f).join('')}</ul>`:'<p class="muted">Nichts Belegtes gefunden.</p>';
     $('aiBody').innerHTML=`<div class="airates">${box('kurzfristig','Kurzfristig · 1–4 Wochen')}${box('mittelfristig','Mittelfristig · 6–12 Monate')}</div>
       <p class="aimeta">Erstellt ${aiAge(a.at)} · ${a.n_news} Schlagzeilen aus ${a.sources} Quellen (Google News, Yahoo) · KI: ${esc(a.model||'')} · Kurs damals ${val(a.price,s)}</p>
-      <p class="aifazit">${esc(a.fazit)}</p>${a.lage?`<p>${esc(a.lage)}</p>`:''}
+      <p class="aifazit">${esc(a.fazit)}</p>${a.lage?`<p>${esc(a.lage)}</p>`:''}${aiPlan(a,s)}
       <h4>Was ist neu?</h4>${li(a.neu,x=>`<li><b class="${(WIRK[x.wirkung]||WIRK.neutral)[1]}">${(WIRK[x.wirkung]||WIRK.neutral)[0]}</b> ${esc(x.text)}${x.art?` <span class="chip">${esc(x.art)}</span>`:''}${aiSrc(x)}</li>`)}
       <div class="aicols"><div><h4 class="up">Dafür spricht</h4>${li(a.bull,x=>`<li>${esc(x)}</li>`)}</div><div><h4 class="down">Dagegen spricht</h4>${li(a.bear,x=>`<li>${esc(x)}</li>`)}</div></div>
       <h4>Szenarien für 1 Monat</h4>${(a.szenarien||[]).map(x=>`<div class="aisc ${x.name==='positiv'?'up':x.name==='negativ'?'down':''}"><span><b>${esc(x.name)}</b> ${esc(x.spanne)}</span><i><b style="width:${Math.max(0,Math.min(100,x.wahrscheinlichkeit))}%"></b></i><em>${x.wahrscheinlichkeit} %</em><small>${esc(x.ausloeser)}</small></div>`).join('')}
@@ -886,9 +916,9 @@ REGELN
       ${a.prognosen?.length?`<h4>Prognosen aus dem Netz im Check</h4>${li(a.prognosen,x=>`<li>${esc(x.aussage)} <span class="chip ${x.glaubwuerdigkeit==='hoch'?'pos':x.glaubwuerdigkeit==='niedrig'?'neg':''}">glaubwürdig: ${esc(x.glaubwuerdigkeit)}</span> <span class="muted">${esc(x.kommentar)}</span>${aiSrc(x)}</li>`)}`:''}
       <h4>Risiken</h4>${li(a.risiken,x=>`<li>${esc(x)}</li>`)}
       <p class="aitrack">${aiTrackText()}</p>
-      <small>Die KI ist ein offenes Sprachmodell, das automatisch im Hintergrund direkt bei GitHub läuft (etwa einmal täglich pro Wert). Sie liest Schlagzeilen und Kursdaten, sucht aber nicht selbst live im Internet. Sie kann irren und Nachrichten falsch gewichten – keine Anlageberatung.</small>`}
+      <small>Die KI ist ein offenes Sprachmodell, das automatisch im Hintergrund direkt bei GitHub läuft (etwa zweimal täglich pro Wert). Sie liest Schlagzeilen und Kursdaten, sucht aber nicht selbst live im Internet. Sie kann irren und Nachrichten falsch gewichten – keine Anlageberatung.</small>`}
   async function openAi(){const s=current();if(!s)return;const t=aiPrompt(s);$('aiText').value=t;$('aiName').textContent=s.name;
-    $('aiBody').innerHTML=s.ai?'<p class="muted">Lade KI-Analyse…</p>':`<p class="aifazit">Die KI-Analyse für ${esc(s.name)} wird gerade im Hintergrund erstellt.</p><p class="muted">Die KI analysiert jeden Wert etwa einmal am Tag, nacheinander – ein Durchlauf über alle Werte dauert einige Stunden. Schau in einer Stunde wieder vorbei – oder nutze unten den Prompt für eine eigene Analyse mit Live-Websuche.</p>`;
+    $('aiBody').innerHTML=s.ai?'<p class="muted">Lade KI-Analyse…</p>':`<p class="aifazit">Die KI-Analyse für ${esc(s.name)} wird gerade im Hintergrund erstellt.</p><p class="muted">Die KI analysiert jeden Wert etwa zweimal am Tag, nacheinander – ein Durchlauf über alle Werte dauert einige Stunden. Schau in einer Stunde wieder vorbei – oder nutze unten den Prompt für eine eigene Analyse mit Live-Websuche.</p>`;
     document.querySelector('.aiown').open=!s.ai;
     if(s.ai){try{const r=await fetch(`api/ai/${s.ticker.replace(/[^A-Za-z0-9]/g,'_')}.json?v=${encodeURIComponent(s.ai.at)}`);if(!r.ok)throw 0;renderAi(await r.json(),s)}catch{$('aiBody').innerHTML='<p class="muted">Die KI-Analyse konnte nicht geladen werden.</p>'}}
     const q=encodeURIComponent(t);$('aiOpen').href=q.length<14000?'https://claude.ai/new?q='+q:'https://claude.ai/new';$('aiDlg').showModal()}
@@ -896,7 +926,7 @@ REGELN
   $('aiBtn').onclick=openAi;$('aiCopy').onclick=copyAi;$('aiOpen').onclick=()=>{navigator.clipboard?.writeText($('aiText').value).then(()=>showToast('Prompt kopiert – falls er in Claude fehlt: Strg+V')).catch(()=>{})};
   $('aiClose').onclick=()=>$('aiDlg').close();$('aiDlg').addEventListener('click',e=>{if(e.target===$('aiDlg'))$('aiDlg').close()});
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=22',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=23',{updateViaCache:'none'}).catch(()=>{});
   </script>
 
 </body>
