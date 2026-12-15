@@ -92,6 +92,14 @@
     .overlays label{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--ink-2);border:1px solid var(--line-2);border-radius:99px;padding:4px 9px;cursor:pointer;user-select:none}
     .overlays input{margin:0;accent-color:var(--ink)}.overlays i{width:12px;height:3px;border-radius:2px;display:inline-block}
     .chart{position:relative;height:260px;cursor:crosshair;touch-action:pan-y;margin-top:4px}
+    .fsbtn{margin-left:auto;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);border-radius:9px;padding:5px 10px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}.fsbtn:hover{border-color:var(--muted)}
+    /* full screen: the chart fills the screen (native full screen, or a fixed layer where the browser has none, e.g. iPhone) */
+    .chart-panel:fullscreen,.chart-panel.pseudo-fs{position:fixed;inset:0;z-index:1000;width:auto;max-width:none;border-radius:0;margin:0;overflow:auto;background:var(--panel);padding:16px 22px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+    .chart-panel:fullscreen>*,.chart-panel.pseudo-fs>*{flex:0 0 auto}
+    .chart-panel:fullscreen .chart,.chart-panel.pseudo-fs .chart{flex:1 1 auto;height:auto;min-height:220px}
+    @media(max-width:680px){.chart-panel:fullscreen,.chart-panel.pseudo-fs{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}.chart-panel:fullscreen .range-row,.chart-panel.pseudo-fs .range-row{margin:10px 0 4px}}
+    .chart-panel:fullscreen .fc-days,.chart-panel.pseudo-fs .fc-days{display:none}
+    body.fs-lock{overflow:hidden}
     .chart svg{width:100%;height:100%;display:block;overflow:visible}.chart{user-select:none;-webkit-user-select:none}
     .pan{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap}.pan[hidden]{display:none}.pan button{height:30px;min-width:34px;border:1px solid var(--line-2);background:var(--panel);border-radius:8px;font-size:12.5px;font-weight:700;color:var(--ink-2);padding:0 10px}.pan button:disabled{opacity:.35;cursor:default}#panInfo{color:var(--muted);font-size:11.5px;margin-left:2px}.pan .zoom{margin-left:auto;display:flex;gap:4px}
     .livefc{margin:0 0 12px;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--panel-2)}.lf-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.lf-head b{font-size:13px}.lf-head small{color:var(--muted);font-size:11.5px;white-space:nowrap}
@@ -113,6 +121,8 @@
     .aiplan .pl{display:grid;grid-template-columns:150px auto 1fr;gap:0 10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}.aiplan .pl:last-of-type{border-bottom:0}
     .aiplan .pl span{font-size:12px;color:var(--muted);font-weight:700}.aiplan .pl b{font-size:15px;font-weight:850;white-space:nowrap}.aiplan .pl em{font-style:normal;font-size:12px;color:var(--muted)}
     .aiplan .pl small{grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:2px}.aiplan .pl.b b{color:var(--green-ink)}.aiplan .pl.t b{color:var(--blue)}.aiplan .pl.st b{color:var(--red-ink)}
+    .aicheck{font-size:12px!important;border-radius:10px;padding:7px 10px;margin:4px 0 8px!important;border:1px solid var(--line)}.aicheck.ok{color:var(--green-ink)!important}.aicheck.warn{color:var(--ink)!important;border-color:color-mix(in srgb,var(--gold) 55%,transparent)}.aicheck small{display:block;color:var(--muted);margin-top:2px}
+    .aiplan .free{color:var(--gold);font-weight:700}
     .aiplan .plnote{font-size:11.5px!important;color:var(--muted)!important;margin:6px 0 0!important}
     @media(max-width:560px){.aiplan .pl{grid-template-columns:1fr auto}.aiplan .pl em{grid-column:1/-1}}
     .inl.exp{transform:translate(-50%,-50%);font-size:10.5px;font-weight:800}.inl.exp.up{color:var(--green-ink)}.inl.exp.down{color:var(--red-ink)}
@@ -287,6 +297,7 @@
         <div class="range-row">
           <div class="tabs" role="tablist" aria-label="Zeitraum"><button data-range="PROG" class="prog" role="tab">Prognose</button><button data-range="1T" role="tab">1T</button><button data-range="1W" role="tab">1W</button><button data-range="1M" role="tab">1M</button><button data-range="1J" role="tab">1J</button><button data-range="5J" role="tab">5J</button><button data-range="MAX" role="tab">Max</button></div>
           <span class="period" id="period"></span>
+          <button class="fsbtn" id="fsBtn" type="button" title="Chart im Vollbild ansehen" aria-label="Chart im Vollbild ansehen">⛶ Vollbild</button>
         </div>
         <div class="overlays expert-only" id="overlays">
           <label><input type="checkbox" data-ov="s50"><i style="background:var(--blue)"></i>Ø 50 Tage</label>
@@ -442,7 +453,7 @@
      if(nw.length)items.push({t:np>nn?'pos':nn>np?'neg':'neu',i:'✉',h:`Nachrichtenlage: ${np>nn?'eher positiv':nn>np?'eher negativ':'gemischt/neutral'}`,x:`${np} positiv, ${nn} negativ von ${nw.length} Meldungen${newest?` (neueste ${relTime(newest)})`:''}. Wird mit jedem Update neu gelesen, zählt aber nicht zur Bewertung oben.`})}
     {const lv=s.levels||[],r=lv.find(l=>l.side==='R'),u=lv.find(l=>l.side==='S');
      if(r||u)items.push({t:'neu',i:'≡',h:`Nächste Marken: ${r?`Widerstand ${val(r.p,s)} (${pct(r.dist_pct,1)})`:''}${r&&u?' · ':''}${u?`Unterstützung ${val(u.p,s)} (${pct(u.dist_pct,1)})`:''}`,
-       x:`${r&&r.chance5!=null?`Schluss über dem Widerstand in 5 Tagen: ${Math.round(r.chance5*100)} %. `:''}${u&&u.chance5!=null?`Unter der Unterstützung: ${Math.round(u.chance5*100)} %. `:''}Frühere Wendepunkte – im Test bremsten sie den Kurs nicht messbar.`})}
+       x:`${r&&lvChance(s,r)!=null?`Schluss über dem Widerstand in 5 Tagen: ${Math.round(lvChance(s,r)*100)} %. `:''}${u&&lvChance(s,u)!=null?`Unter der Unterstützung: ${Math.round(lvChance(s,u)*100)} %. `:''}Frühere Wendepunkte – im Test bremsten sie den Kurs nicht messbar.`})}
     const verdict=score>=2?['Eher positiv','pos']:score<=-2?['Eher negativ','neg']:['Gemischt','neu'];return{items,score,verdict}}
   function gaugeSvg(score){const v=Math.max(-3,Math.min(3,score))/3,ang=Math.PI*(1-(v+1)/2),x=32+26*Math.cos(ang),y=34-26*Math.sin(ang);
     return`<svg viewBox="0 0 64 36"><path d="M6 34A26 26 0 0 1 23 9.6" stroke="${css('--red')}" stroke-width="6" fill="none"/><path d="M24.5 9.1A26 26 0 0 1 39.5 9.1" stroke="${css('--gold')}" stroke-width="6" fill="none"/><path d="M41 9.6A26 26 0 0 1 58 34" stroke="${css('--green')}" stroke-width="6" fill="none"/><line x1="32" y1="34" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${css('--ink')}" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="34" r="3" fill="${css('--ink')}"/></svg>`}
@@ -481,22 +492,32 @@
     return{hi,lo,H,Lo,down,lv:[0,23.6,38.2,50,61.8,78.6,100].map(r=>({r,v:down?Lo+(H-Lo)*r/100:H-(H-Lo)*r/100}))}}
   // ---------- chart
   const dayName=t=>new Date(t*1000).toLocaleDateString(L,{weekday:'short',day:'numeric',month:'numeric'});
-  const DAILY=['PROG','1M','1J','5J','MAX'],SPLIT={PROG:.58,'1T':.7,'1W':.74,'1M':.74,'1J':.84,'5J':.88,MAX:.9};
+  const DAILY=['PROG','1M','1J','5J','MAX'],SPLIT={PROG:.58,'1T':.66,'1W':.62,'1M':.62,'1J':.62,'5J':.84,MAX:.88};
   function spanDays(pts){return pts.length>1?(pts[pts.length-1][0]-pts[0][0])/86400:0}
   function axisLabel(t,span){const d=new Date(t*1000);if(range==='1T')return d.toLocaleTimeString(L,{hour:'2-digit',minute:'2-digit'});if(range==='1W')return d.toLocaleDateString(L,{weekday:'short'});if(span<75)return d.toLocaleDateString(L,{day:'numeric',month:'short'});if(span<800)return d.toLocaleDateString(L,{month:'short',year:'2-digit'});return d.toLocaleDateString(L,{year:'numeric'})}
   function tipLabel(t){const d=new Date(t*1000);return range==='1T'||range==='1W'?d.toLocaleString(L,{weekday:'short',hour:'2-digit',minute:'2-digit'})+' Uhr':d.toLocaleDateString(L,{weekday:'short',day:'numeric',month:'long',year:'numeric'})}
   const RANGE_WORD={'1T':'heute','1W':'in 1 Woche','1M':'in 1 Monat','1J':'in 1 Jahr','5J':'in 5 Jahren','MAX':'seit Beginn der Daten'};
   // Future trading days: weekends are skipped (crypto trades every day).
-  const HOL={us:'2026-12-25 2027-01-01 2027-01-18 2027-02-15 2027-03-26 2027-05-31 2027-06-18 2027-07-05 2027-09-06 2027-11-25 2027-12-24',
-    eu:'2026-12-24 2026-12-25 2026-12-31 2027-01-01 2027-03-26 2027-03-29 2027-12-24 2027-12-31',min:'2026-12-25 2027-01-01 2027-03-26 2027-12-24'};
+  const HOL={us:'2026-12-25 2027-01-01 2027-01-18 2027-02-15 2027-03-26 2027-05-31 2027-06-18 2027-07-05 2027-09-06 2027-11-25 2027-12-24 2028-01-17 2028-02-21 2028-04-14 2028-05-29 2028-06-19 2028-07-04 2028-09-04 2028-11-23 2028-12-25',
+    eu:'2026-12-24 2026-12-25 2026-12-31 2027-01-01 2027-03-26 2027-03-29 2027-12-24 2027-12-31 2028-04-14 2028-04-17 2028-05-01 2028-12-25 2028-12-26',min:'2026-12-25 2027-01-01 2027-03-26 2027-12-24 2028-04-14 2028-12-25'};
   const holidays=s=>HOL[s.cat==='us'||['^GSPC','^NDX'].includes(s.ticker)?'us':s.cat==='eu'||s.cat==='index'?'eu':'min'];
   function futureDates(s,lastT,count){const out=[],hd=holidays(s);let t=lastT*1000;for(let k=0;k<count;k++){
     do{t+=86400000}while(!sevenDays(s)&&([0,6].includes(new Date(t).getDay())||hd.includes(new Date(t).toISOString().slice(0,10))));out.push(t/1000)}return out}
-  // Day-by-day forecast. Model v3 fits and tests a separate range for every day; older data falls back to square-root-of-time scaling.
-  function futurePath(s,fc,lastT){const dates=futureDates(s,lastT,5);
-    if(fc.days?.length)return fc.days.map((d,i)=>({t:dates[i],k:d.k,mid:d.mid,low:d.low,high:d.high,low50:d.low50,high50:d.high50}));
-    const P=s.price,lo=Math.log(fc.low/P),hi=Math.log(fc.high/P),mid=Math.log(fc.mid/P),ex=v=>P*Math.exp(v);
-    return dates.map((t,i)=>{const k=i+1,f=Math.sqrt(k/5),m=mid*k/5;return{t,k,mid:ex(m),low:ex(m+(lo-mid)*f),high:ex(m+(hi-mid)*f),low50:ex(m+(lo-mid)*f*.53),high50:ex(m+(hi-mid)*f*.53)}})}
+  // The forecast looks as far ahead as the chart looks back (1T → next trading day, 1W → 1 week, 1M → 1 month,
+  // 1J → 1 year). 5J/Max also show 1 year: longer ranges cannot be tested with 10 years of data.
+  const FC_H={PROG:5,'1T':1,'1W':5,'1M':21,'1J':252,'5J':252,MAX:252},FC_WORD={1:'1 Tag',5:'1 Woche',21:'1 Monat',252:'1 Jahr'};
+  // Fitted and tested ranges (anchors): every day 1–5, 1 month (21 trading days), 1 year (252).
+  function fcAnchors(fc){const a=[...(fc.days||[])];if(!a.length)a.push({k:5,low:fc.low,low50:fc.low50,mid:fc.mid,high50:fc.high50,high:fc.high});
+    if(fc.month)a.push({...fc.month,k:21});if(fc.year)a.push({...fc.year,k:252});return a}
+  function fcHorizon(fc,r){const want=FC_H[r]??5,a=fcAnchors(fc);return a.filter(x=>x.k<=want).pop()?.k||a[0].k}
+  // Path between the anchors: the middle moves linearly with time, the band edges with the square root of time.
+  // Each point gets k = its position (for the x axis) and h = trading days ahead.
+  function futurePath(s,fc,lastT,H){const P=s.price,A=fcAnchors(fc).filter(x=>x.k<=H),K=['low','low50','high50','high'];
+    const step=H>63?5:1,hs=[];for(let h=step;h<H;h+=step)hs.push(h);hs.push(H);const dates=futureDates(s,lastT,H);
+    const at=h=>{const e=A.find(x=>x.k===h);if(e)return e;let i=A.findIndex(x=>x.k>h);if(i<=0)i=1;const a=A[i-1],b=A[i],w=(h-a.k)/(b.k-a.k),o={},
+        lm=x=>Math.log(x.mid/P),m=lm(a)+(lm(b)-lm(a))*w;o.mid=P*Math.exp(m);
+      for(const q of K){const ua=(Math.log(a[q]/P)-lm(a))/Math.sqrt(a.k),ub=(Math.log(b[q]/P)-lm(b))/Math.sqrt(b.k);o[q]=P*Math.exp(m+(ua+(ub-ua)*w)*Math.sqrt(h))}return o};
+    return hs.map((h,i)=>{const v=at(h);return{t:dates[h-1],k:i+1,h,mid:v.mid,low:v.low,high:v.high,low50:v.low50,high50:v.high50}})}
   function emptyChart(msg){$('chart').innerHTML=`<div class="chart-empty">${msg}</div>`;$('xlabels').innerHTML='';$('period').textContent='';$('fcDays').innerHTML='';$('pan').hidden=true;chartState=null}
 
   // Full daily history per asset (loaded on demand) so the chart can be moved back in time.
@@ -522,7 +543,8 @@
     const startI=base.length-off-win,pts=base.slice(startI,startI+win);
     const fc=off===0?s.forecast:null;
     if(range==='PROG'&&!s.forecast)return emptyChart('Prognose wird berechnet…');
-    const fut=fc?futurePath(s,fc,pts[pts.length-1][0]):[],last=pts.length-1,n=last+fut.length;
+    const H=fc?fcHorizon(fc,range):0,fut=fc?futurePath(s,fc,pts[pts.length-1][0],H):[],last=pts.length-1,n=last+fut.length;
+    const fcCov=H===252?fc?.year?.coverage:H===21?fc?.month?.coverage:null;
     // expert overlays need consecutive daily closes
     const showOv=mode==='expert'&&daily&&!sparse,ovs={};
     if(showOv){const closes=base.map(p=>p[1]),cut=a=>a.slice(startI,startI+win);
@@ -561,7 +583,7 @@
     for(const l of (fibOn?lvShow.filter(l=>l.near):lvShow)){if(!inView(l.p))continue;const y=Y(l.p).toFixed(1),r=l.side==='R';
       svgLv+=`<path class="lv ${r?'r':'s'}${l.touches>=3||l.tag==='52w-high'||l.tag==='52w-low'?' strong':''}" vector-effect="non-scaling-stroke" d="M0 ${y}H${xEnd.toFixed(1)}"/>`;
       labs.push({y:Y(l.p),c:`lvlab ${r?'r':'s'}`,t:`${r?'Widerstand':'Unterstützung'} ${val(l.p,s)}`})}
-    let kiDrawn=false;if(kp){const x0=lx,x1=xEnd,wd=(x1-x0).toFixed(1);
+    let kiDrawn=false;if(kp){const ui=fut.findIndex(f=>f.t*1000>new Date(kp.until).getTime()),x0=lx,x1=ui<0?xEnd:X(last+Math.max(1,fut[ui].k)),wd=(x1-x0).toFixed(1);
       if(kp.buy[1]>min&&kp.buy[0]<max){const ya=Y(Math.min(kp.buy[1],max)),yb=Y(Math.max(kp.buy[0],min));kiDrawn=true;
         svgLv+=`<rect class="kiz" x="${x0.toFixed(1)}" y="${ya.toFixed(1)}" width="${wd}" height="${Math.max(1.5,yb-ya).toFixed(1)}"/>`;inl.push({x:x0,y:(ya+yb)/2,c:'inl ki b',t:`KI: kaufen ≤ ${val(kp.buy[1],s)}`})}
       for(const[v,c,t]of[[kp.t1,'t',`KI: verkaufen ≥ ${val(kp.t1,s)}`],[kp.stop,'st',`KI: Stopp < ${val(kp.stop,s)}`]]){if(!inView(v))continue;const y=Y(v);kiDrawn=true;
@@ -580,7 +602,7 @@
      const hit=b=>boxes.some(o=>b.x1<o.x2&&b.x2>o.x1&&b.y1<o.y2&&b.y2>o.y1),box=(x1,x2,y)=>({x1,x2,y1:y*sy-7,y2:y*sy+7});
      labs.forEach(l=>boxes.push(box(lx*sx-tw(l.t),lx*sx,l.y)));
      if(fut.length){const e=fut[fut.length-1];[e.high,e.mid,e.low].forEach(v=>boxes.push(box(X(n)*sx-95,X(n)*sx+2,Y(v))));
-       const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)];boxes.push(box(X(last+fm.k)*sx-55,X(last+fm.k)*sx+55,Y(fm.mid)-12))}
+       if(H<=5){const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)];boxes.push(box(X(last+fm.k)*sx-55,X(last+fm.k)*sx+55,Y(fm.mid)-12))}}
      const pri=l=>/\bki\b/.test(l.c)?4:/\bkf\b/.test(l.c)?3:/fibt|tlt/.test(l.c)?2:1,place=(l,y)=>{const wd=tw(l.t),x=l.x*sx,c=/tlt|name/.test(l.c)&&!/rt/.test(l.c)&&/tlt/.test(l.c);
        const x1=c?x-wd/2:/\brt\b/.test(l.c)?x-4-wd:x+4;return box(x1,x1+wd,y)};
      const kept=[];[...inl].sort((p,q)=>pri(q)-pri(p)).forEach(l=>{for(const dy of[0,-12,12]){const y=l.y+dy;if(y<6||y>h-6)continue;const b=place(l,y);if(!hit(b)){boxes.push(b);kept.push({...l,y});return}}});
@@ -592,7 +614,7 @@
       const poly=(a,b)=>`M${st} L${fut.map(f=>xy(f.k,f[a])).join(' L')} L${[...fut].reverse().map(f=>xy(f.k,f[b])).join(' L')} Z`;
       extra=`<path class="today-line" vector-effect="non-scaling-stroke" d="M${lastX} 0V${h}"/><path class="band" d="${poly('high','low')}"/><path class="band50" d="${poly('high50','low50')}"/><polyline class="mid" vector-effect="non-scaling-stroke" points="${st} ${fut.map(f=>xy(f.k,f.mid)).join(' ')}"/>`;
       const e=fut[fut.length-1],lab=(v,c,t)=>`<span class="fc-label ${c}" style="top:${(Y(v)/h*100).toFixed(1)}%">${t} ${val(v,s)}</span>`;
-      let expTag='';if((X(n)-X(last))*(($('chart').clientWidth||w)/w)>150){const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)],ti=tendInfo(fc);
+      let expTag='';if(H<=5&&(X(n)-X(last))*(($('chart').clientWidth||w)/w)>150){const fm=fut[Math.max(0,Math.floor(fut.length/2)-1)],ti=tendInfo(fc);
        expTag=`<span class="inl exp ${ti.even?'':ti.up?'up':'down'}" style="top:${((Y(fm.mid)-12)/h*100).toFixed(1)}%;left:${(X(last+fm.k)/w*100).toFixed(1)}%">${ti.even?'erwartet ↔ seitwärts':`erwartet ${ti.arrow} ${ti.word}`}</span>`}
       labels=expTag+lab(e.high,'hi','▲')+lab(e.mid,'mid','≈')+lab(e.low,'lo','▼')+`<span class="fc-today" style="left:${(lastX/w*100).toFixed(1)}%">jetzt</span>`;
       if(range==='PROG')$('fcDays').innerHTML=fut.map(f=>`<div class="fc-day"><span>${dayName(f.t)}</span><b class="num">≈ ${val(f.mid,s)}</b><small class="num">${val(f.low50,s)} – ${val(f.high50,s)}</small></div>`).join('')}
@@ -600,25 +622,38 @@
     $('chart').innerHTML=`<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path class="gl" d="${gy.map(y=>`M0 ${y.toFixed(1)}H720`).join('')}"/>${extra}<path class="area" fill="url(#ga)" d="M${coords.join(' L')} L${lastX} ${h} L0 ${h}Z"/>${svgOv}${svgLv}<polyline class="line" style="stroke:${color}" vector-effect="non-scaling-stroke" points="${coords.join(' ')}"/></svg>${ylabs}${labels}${lvLab}<div class="chart-vline"></div><div class="chart-dot"></div><div class="chart-tip"></div>`;
     const span=spanDays(pts),mi=Math.round(last/2);
     const xl=range==='PROG'?[[0,dayName(pts[0][0])],[mi,dayName(pts[mi][0])],[last,'heute'],[n,dayName(fut[fut.length-1].t)]]
-      :fc?[...[0,.33,.66].map(f=>Math.round(f*last)).map(i=>[i,axisLabel(pts[i][0],span)]),[last,'jetzt'],[n,'+5 Tage']]
+      :fc?[...[0,.33,.66].map(f=>Math.round(f*last)).map(i=>[i,axisLabel(pts[i][0],span)]),[last,'jetzt'],[n,`in ${FC_WORD[H]||H+' Tagen'}`]]
       :[0,.25,.5,.75,1].map(f=>Math.round(f*last)).map(i=>[i,axisLabel(pts[i][0],span)]);
     $('xlabels').innerHTML=xl.map(([i,t],k)=>`<span style="left:${(X(i)/w*100).toFixed(2)}%" class="${k===0?'first':k===xl.length-1?'lastl':''}">${t}</span>`).join('');
     const ch=(vals[last]/vals[0]-1)*100,longDate=t=>new Date(t*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'numeric'});
+    const e=fut[fut.length-1],fcTxt=e?` · Prognose ${FC_WORD[H]||H+' Tage'}: <b>${val(e.low,s)} – ${val(e.high,s)}</b>, Mitte ≈ ${val(e.mid,s)}${H===252?` <small class="muted">(Mitte = ${['us','eu','index'].includes(s.cat)?'heutiger Kurs +6 %, der langjährige Aktienschnitt':'heutiger Kurs, keine Richtung angenommen'}; keine Richtungsprognose${range==='5J'||range==='MAX'?'. Weiter als 1 Jahr lässt sich nicht seriös testen':''})</small>`:''}`:'';
     if(off>0)$('period').innerHTML=`${longDate(pts[0][0])} – ${longDate(pts[last][0])}: <b class="${cls(ch)}">${pct(ch)}</b>`;
     else if(range==='PROG'){const ti=tendInfo(fc);$('period').innerHTML=ti.even?`Richtung: <b>↔ offen</b> (${Math.round(fc.p_up*100)} : ${100-Math.round(fc.p_up*100)}) · Mitte ≈ ${val(fc.mid,s)}`:`Tendenz: <b class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word} (${ti.pct} %)</b> · Mitte ≈ ${val(fc.mid,s)}`}
-    else if(range==='1T')$('period').innerHTML=`<b class="${cls(s.change)}">${pct(s.change)}</b> ${dayWord(s)}`;
-    else $('period').innerHTML=`<b class="${cls(ch)}">${pct(ch)}</b> ${view.win!=null&&daily?`in ${Math.round(span)} Tagen`:RANGE_WORD[range]}`;
-    $('legend').innerHTML=fc?'<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10) <i class="key d"></i>Mitte'+(lvShow.length?' <i class="key r"></i>Widerstand <i class="key s"></i>Unterstützung':'')+(kiDrawn?' <i class="key ki"></i>KI-Plan':''):off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
+    else if(range==='1T')$('period').innerHTML=`<b class="${cls(s.change)}">${pct(s.change)}</b> ${dayWord(s)}`+fcTxt;
+    else $('period').innerHTML=`<b class="${cls(ch)}">${pct(ch)}</b> ${view.win!=null&&daily?`in ${Math.round(span)} Tagen`:RANGE_WORD[range]}`+fcTxt;
+    $('legend').innerHTML=fc?`<i class="key"></i>wahrscheinlich (5 von 10) &nbsp;<i class="key l"></i>möglich (8 von 10${fcCov!=null?`; im Test ${num(fcCov*100,0)} % getroffen`:''}) <i class="key d"></i>Mitte`+(lvShow.length?' <i class="key r"></i>Widerstand <i class="key s"></i>Unterstützung':'')+(kiDrawn?' <i class="key ki"></i>KI-Plan':''):off>0?'Ältere Kurse · Prognose wieder sichtbar mit „Heute“':'Über den Verlauf fahren oder tippen zeigt den genauen Wert.';
     const pan=$('pan');pan.hidden=!daily;
     if(daily){const atStart=startI<=0;$('panOlder').disabled=$('panBack').disabled=atStart;$('panNewer').disabled=$('panToday').disabled=off===0;$('panIn').disabled=win<=8;$('panOut').disabled=win>=base.length;
       $('panInfo').textContent=hist[s.ticker]?(off===0?'Wischen oder „Älter“ zeigt frühere Kurse':`${Math.round(off/(sevenDays(s)?365:252)*12)} Monate zurück`):'Lade alle Tageskurse…'}
     chartState={pts,fut,last,X,Y,w,h,n,s,split,daily,win,baseLen:base.length};
   }
+  // ---------- full screen
+  function inFs(){return !!document.fullscreenElement||$('chartPanel').classList.contains('pseudo-fs')}
+  function fsSync(){const on=inFs();$('fsBtn').textContent=on?'✕ Vollbild beenden':'⛶ Vollbild';$('fsBtn').title=on?'Vollbild beenden (Esc)':'Chart im Vollbild ansehen';document.body.classList.toggle('fs-lock',on);renderChart()}
+  async function toggleFs(){const el=$('chartPanel');
+    if(document.fullscreenElement){await document.exitFullscreen().catch(()=>{});return}
+    if(el.classList.contains('pseudo-fs')){el.classList.remove('pseudo-fs');fsSync();return}
+    // native full screen if the browser grants it within a moment, otherwise a full-window layer (iPhone, embedded views)
+    if(el.requestFullscreen&&document.fullscreenEnabled){try{await Promise.race([el.requestFullscreen(),new Promise((_,no)=>setTimeout(no,700))])}catch{}if(document.fullscreenElement)return}
+    el.classList.add('pseudo-fs');fsSync()}
+  document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)$('chartPanel').classList.remove('pseudo-fs');fsSync()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('chartPanel').classList.contains('pseudo-fs')){$('chartPanel').classList.remove('pseudo-fs');fsSync()}});
+  {let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>renderChart(),150)})}
   function hover(e){if(!chartState)return;const el=$('chart'),r=el.getBoundingClientRect(),{pts,fut,last,n,s,split}=chartState,fx=(e.clientX-r.left)/r.width;let i=split==null?Math.round(fx*n):fx<=split?Math.round(fx/split*last):last+Math.round((fx-split)/(1-split)*fut.length);i=Math.max(0,Math.min(n,i));
     const f=i>last?fut[i-last-1]:null,v=f?f.mid:pts[i][1],x=chartState.X(i)/chartState.w*r.width,y=chartState.Y(v)/chartState.h*r.height;
     const dot=el.querySelector('.chart-dot'),line=el.querySelector('.chart-vline'),tip=el.querySelector('.chart-tip');if(!dot)return;
     dot.style.display=line.style.display=tip.style.display='block';dot.style.left=x+'px';dot.style.top=y+'px';line.style.left=x+'px';tip.style.left=Math.max(100,Math.min(r.width-100,x))+'px';
-    tip.innerHTML=f?`<b>Prognose ${dayName(f.t)}: ≈ ${val(f.mid,s)}</b>wahrscheinlich ${val(f.low50,s)} – ${val(f.high50,s)}<br>möglich ${val(f.low,s)} – ${val(f.high,s)}`:`<b>${val(v,s)}</b>${tipLabel(pts[i][0])}`}
+    tip.innerHTML=f?`<b>Prognose ${f.h>40?new Date(f.t*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'numeric'}):dayName(f.t)}: ≈ ${val(f.mid,s)}</b>wahrscheinlich ${val(f.low50,s)} – ${val(f.high50,s)}<br>möglich ${val(f.low,s)} – ${val(f.high,s)}`:`<b>${val(v,s)}</b>${tipLabel(pts[i][0])}`}
   function unhover(){$('chart').querySelectorAll('.chart-dot,.chart-vline,.chart-tip').forEach(x=>x.style.display='none')}
   // Move (drag / swipe / buttons) and zoom (buttons, Strg+Mausrad, Trackpad-Zoom).
   function panBy(points){if(!chartState?.daily)return;const nv=Math.max(0,Math.min(view.off+points,chartState.baseLen-chartState.win));if(nv!==view.off){view.off=nv;unhover();renderChart()}}
@@ -646,6 +681,12 @@
   function tendInfo(f){const p=f.p_up,up=p>=.5,d=Math.abs(p-.5),even=d<.03;return{up,p,even,arrow:even?'↔':up?'↗':'↘',pct:Math.round((up?p:1-p)*100),
     word:even?'offen':d<.07?(up?'leicht steigend':'leicht fallend'):(up?'steigend':'fallend')}}
   // chance that the price ends above x after 5 trading days, from the forecast quantiles (log-linear between them, normal tails)
+  // All chances on the page come from ONE distribution: the calibrated range quantiles, shifted a little
+  // so that "higher than now" equals the tendency shown (p_up). Then every value fits every other one.
+  function chanceFn(s,f){const P=s?.price;if(!f||!P||f.p_up==null)return x=>f?chanceAbove(f,x):null;
+    const at=(d,x)=>chanceAbove(f,x*Math.exp(-d));let lo=-.3,hi=.3;for(let i=0;i<40;i++){const m=(lo+hi)/2;if(at(m,P)<f.p_up)lo=m;else hi=m}
+    const d=(lo+hi)/2;return x=>at(d,x)}
+  function lvChance(s,l){const C=chanceFn(s,s?.forecast);if(!C||!l)return null;const c=C(l.p);return c==null?null:(l.side==='R'?c:1-c)}
   function chanceAbove(f,x){const q=[[f.low,.1],[f.low50,.25],[f.mid,.5],[f.high50,.75],[f.high,.9]].map(([v,p])=>[Math.log(v),p]),lx=Math.log(x);
     const sd=(q[4][0]-q[0][0])/2.5631||1e-6,Phi=z=>.5*(1+Math.tanh(.7978845608*(z+.044715*z*z*z)));let below;
     if(lx<=q[0][0])below=Math.min(.1,Phi((lx-q[2][0])/sd));else if(lx>=q[4][0])below=Math.max(.9,Phi((lx-q[2][0])/sd));
@@ -691,14 +732,14 @@
     $('risk').textContent=RISK[f.risk]||f.risk;$('riskText').textContent=`meist ± ${num(f.vol_5d_pct,1)} % pro Woche`}
   // "Wo steht der Kurs in 5 Handelstagen?" - concrete prices with their chance
   function renderLadder(s,f){const P=s.price,step=Math.max(1,Math.round(f.vol_5d_pct)),lv=s.levels||[],R=lv.find(l=>l.side==='R'),S=lv.find(l=>l.side==='S');
-    const rows=[];const add=(x,up,t,p)=>rows.push({x,up,t,p:p??(up?chanceAbove(f,x):1-chanceAbove(f,x))});
+    const C=chanceFn(s,f),rows=[];const add=(x,up,t)=>{const c=x===P&&f.p_up!=null?f.p_up:C(x);rows.push({x,up,t,p:up?c:1-c})};
     add(P*(1+step*2/100),true,`über ${val(P*(1+step*2/100),s)} <small>(+${step*2} %)</small>`);
-    if(R&&R.dist_pct<step*2&&R.dist_pct>0)add(R.p,true,`über Widerstand ${val(R.p,s)} <small>(+${num(R.dist_pct,1)} %)</small>`,R.chance5);
+    if(R&&R.dist_pct<step*2&&R.dist_pct>0)add(R.p,true,`über Widerstand ${val(R.p,s)} <small>(+${num(R.dist_pct,1)} %)</small>`);
     add(P*(1+step/100),true,`über ${val(P*(1+step/100),s)} <small>(+${step} %)</small>`);
-    add(P,true,`höher als jetzt <small>(${val(P,s)})</small>`,f.p_up);
-    add(P,false,`tiefer als jetzt`,1-f.p_up);
+    add(P,true,`höher als jetzt <small>(${val(P,s)})</small>`);
+    add(P,false,`tiefer als jetzt`);
     add(P*(1-step/100),false,`unter ${val(P*(1-step/100),s)} <small>(−${step} %)</small>`);
-    if(S&&-S.dist_pct<step*2&&S.dist_pct<0)add(S.p,false,`unter Unterstützung ${val(S.p,s)} <small>(${num(S.dist_pct,1)} %)</small>`,S.chance5);
+    if(S&&-S.dist_pct<step*2&&S.dist_pct<0)add(S.p,false,`unter Unterstützung ${val(S.p,s)} <small>(${num(S.dist_pct,1)} %)</small>`);
     add(P*(1-step*2/100),false,`unter ${val(P*(1-step*2/100),s)} <small>(−${step*2} %)</small>`);
     rows.sort((a,b)=>b.x-a.x||(a.up?-1:1));
     $('ladder').innerHTML=`<div class="lad-h">Wie wahrscheinlich ist welcher Kurs in 5 Handelstagen?</div>`+rows.map(r=>{const v=Math.round(Math.max(0,Math.min(1,r.p))*100);
@@ -715,7 +756,7 @@
     const p=v=>[pct(v),cls(v)];
     $('xPerf').innerHTML=kvRows([['1 Woche',...p(a.w1)],['1 Monat',...p(a.m1)],['3 Monate',...p(a.m3)],['Seit Jahresbeginn',...p(a.ytd)],['1 Jahr',...p(a.y1)],['3 Jahre',...p(a.y3)],['5 Jahre',...p(a.y5)]]);
     $('xRisk').innerHTML=kvRows([['Volatilität (20 T., p. a.)',`${num(a.volA,1)} %`],['Üblicher Tagesausschlag',`± ${num(a.volDay,2)} %`],['Max. Rückgang (12 M.)',pct(a.mdd),'down'],['Beta zum S&P 500',a.beta==null?'—':num(a.beta,2)],['Korrelation zum S&P 500',a.corr==null?'—':num(a.corr,2)],['Ø Tagesspanne (ATR 14)',a.atrPct!=null?`${num(a.atrPct,2)} % (${val(a.atr,s)})`:'—'],['12-M.-Hoch',`${val(a.hi,s)} (${pct((a.P/a.hi-1)*100)})`],['12-M.-Tief',`${val(a.lo,s)} (${pct((a.P/a.lo-1)*100)})`]]);
-    const lv=s.levels||[];$('xLevels').innerHTML=lv.length?`<tr><th>Marke</th><th>Kurs</th><th>Abstand</th><th>Berührungen</th><th>Zuletzt</th><th>Chance in 5 T.</th></tr>`+[...lv].sort((x,y)=>y.p-x.p).map(l=>`<tr><td class="${l.side==='R'?'down':'up'}">${l.side==='R'?'Widerstand':'Unterstützung'}${l.tag?` <small class="muted">${LVTAG[l.tag]}</small>`:''}</td><td>${val(l.p,s)}</td><td class="${cls(l.dist_pct)}">${pct(l.dist_pct)}</td><td>${l.touches}×</td><td>${new Date(l.last*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'2-digit'})}</td><td>${l.chance5!=null?`${Math.round(l.chance5*100)} % ${l.side==='R'?'darüber':'darunter'}`:'—'}</td></tr>`).join(''):'<tr><td>Keine Marken</td></tr>';
+    const lv=s.levels||[];$('xLevels').innerHTML=lv.length?`<tr><th>Marke</th><th>Kurs</th><th>Abstand</th><th>Berührungen</th><th>Zuletzt</th><th>Chance in 5 T.</th></tr>`+[...lv].sort((x,y)=>y.p-x.p).map(l=>`<tr><td class="${l.side==='R'?'down':'up'}">${l.side==='R'?'Widerstand':'Unterstützung'}${l.tag?` <small class="muted">${LVTAG[l.tag]}</small>`:''}</td><td>${val(l.p,s)}</td><td class="${cls(l.dist_pct)}">${pct(l.dist_pct)}</td><td>${l.touches}×</td><td>${new Date(l.last*1000).toLocaleDateString(L,{day:'numeric',month:'short',year:'2-digit'})}</td><td>${lvChance(s,l)!=null?`${Math.round(lvChance(s,l)*100)} % ${l.side==='R'?'darüber':'darunter'}`:'—'}</td></tr>`).join(''):'<tr><td>Keine Marken</td></tr>';
     $('xTech').innerHTML=kvRows([['RSI (14)',num(a.rsi,1),a.rsi>=70||a.rsi<=30?'down':''],['MACD / Signal',`${num(a.macd,decimals(a.P)>2?4:2)} / ${num(a.macdSig,decimals(a.P)>2?4:2)}`,a.hist>=0?'up':'down'],['Ø 20 Tage',val(a.s20,s)],['Ø 50 Tage',`${val(a.s50,s)} (${pct(a.dist50)})`,cls(a.dist50)],['Ø 200 Tage',a.s200?`${val(a.s200,s)} (${pct(a.dist200)})`:'—',cls(a.dist200)],['Bollinger %B',num(a.pb*100,0)+' %'],['Lage in 12-M.-Spanne',num(a.pos52*100,0)+' %']]);
     const st=data?.model?.metrics;
     $('xModel').innerHTML=f?kvRows([['Tendenz 5 T.',`${tendInfo(f).arrow} ${tendInfo(f).word}`,tendInfo(f).up?'up':'down'],['P(höher in 5 T.)',`${num(f.p_up*100,1)} %`],['Basisrate (historisch)',`${num(f.base_rate*100,1)} %`],['Verschiebung durch VIX-Regime',`${f.tend_shift>=0?'+':'−'}${num(Math.abs(f.tend_shift||0)*100,2)} Pkt.`],['VIX aktuell',f.vix!=null?num(f.vix,2):'—'],['Tendenz-Trefferquote (Test, dieser Wert)',f.tend_hit!=null?`${num(f.tend_hit*100,1)} %`:'—'],['Rohes 22-Merkmale-Modell (nicht genutzt)',`${num(f.raw_model_p_up*100,1)} %`],['Erw. Schwankung 5 T.',`± ${num(f.vol_5d_pct,2)} %`],['Volatilität p. a. (Modell)',`${num(f.vol_annual_pct,1)} %`],['Backtest-Trefferquote 80-%-Bereich',f.range_coverage!=null?`${num(f.range_coverage*100,1)} %`:'—'],['Backtest-Trefferquote 50-%-Bereich',f.range_coverage50!=null?`${num(f.range_coverage50*100,1)} %`:'—'],['1 Monat (80 %)',f.month?`${val(f.month.low,s)} – ${val(f.month.high,s)}`:'—'],['Backtest-Stichprobe',f.backtest_samples?.toLocaleString(L)||'—']]):'<tr><td>Prognose wird berechnet…</td></tr>';
@@ -772,7 +813,7 @@
     if(tr?.overall?.n){$('qLive').textContent=`${tr.overall.range_hits} von ${tr.overall.n}`;$('qLive').className=tr.overall.range_rate>=.7?'good':'warn';$('qLiveText').textContent=`gespeicherten Prognosen lagen nach einer Woche im Bereich${tr.overall.dir_hits!=null?`, die Tendenz stimmte ${tr.overall.dir_hits}-mal`:''}. ${tr.pending} warten noch auf die Prüfung.`}
     else{$('qLive').textContent=tr?.pending?`${tr.pending} warten`:'—';$('qLive').className='';$('qLiveText').textContent='Jede Prognose wird gespeichert und nach einer Woche überprüft. Die Bilanz füllt sich von selbst.'}
     $('qDataText').textContent=`10 Jahre Tageskurse · ${(m.samples||0).toLocaleString(L)} Beispiele · dazu S&P 500 und Angst-Index VIX. Jeden Tag neu berechnet.`;
-    const bh=met.by_horizon||{},bhTxt=Object.entries(bh).map(([k,v])=>`${k==='21'?'1 Monat':k+' T.'}: ${num(v.coverage*100,0)} % / ${num(v.coverage50*100,0)} %`).join(' · ');
+    const bh=met.by_horizon||{},bhTxt=Object.entries(bh).map(([k,v])=>`${k==='21'?'1 Monat':k==='252'?'1 Jahr':k+' T.'}: ${num(v.coverage*100,0)} % / ${num(v.coverage50*100,0)} %`).join(' · ');
     const nt=tr?.news,ntTxt=nt&&(nt.n_pos+nt.n_neg)?`Nachrichten-Test (live): nach positiven Meldungen stieg der Kurs in ${nt.up_after_pos!=null?num(nt.up_after_pos*100,0)+' %':'—'} von ${nt.n_pos} Fällen, nach negativen in ${nt.up_after_neg!=null?num(nt.up_after_neg*100,0)+' %':'—'} von ${nt.n_neg} Fällen.`:'Nachrichten-Test (live): Die Stimmung der Schlagzeilen wird mit jeder Prognose gespeichert und nach einer Woche geprüft – die Auswertung füllt sich von selbst.';
     const ni=tr?.news?.important,niTxt=ni&&ni.n_with?`<br>Wichtige Nachrichten (live): Bereich getroffen in ${num(ni.range_with*100,0)} % von ${ni.n_with} Fällen mit wichtiger Meldung, ${num(ni.range_without*100,0)} % von ${ni.n_without} ohne.`:'<br>Wichtige Nachrichten (live): Jede Prognose speichert, ob es frische wichtige Meldungen gab; nach einer Woche wird geprüft, ob der Bereich dann gereicht hat.';
     $('tech').innerHTML=`Zeitraum 5 Handelstage (Bereich zusätzlich 1–4 Tage und 1 Monat) · Modell v${esc(m.version)}, berechnet ${m.trained_at?new Date(m.trained_at).toLocaleString(L):'—'}<br>Bereich (80-%-Intervall, HAR-Volatilitätsmodell): Abdeckung ${num(r.coverage*100,1)} %, Ø Breite ${num(r.avg_width_pct,1)} %, ${met.samples.toLocaleString(L)} Tests<br>Tendenz (eigene Aufwärtsquote je Wert + Marktangst VIX): ${met.tendency?`Trefferquote ${num(met.tendency.hit_rate*100,1)} % vs. ${num(met.tendency.hit_rate_base*100,1)} % „immer die häufigere Richtung“, t = ${num(met.tendency.t,2)} (ab 2 gesichert)`:'—'} · zum Vergleich 22-Merkmale-Modell: AUC ${num(d.auc,2)} (0,50 = Zufall)<br>„Wahrscheinlich“ im Chart ≈ 50-%-Bereich, „möglich“ = 80-%-Bereich. Kennzahlen und Kurs-Check-Indikatoren rechnet der Server aus allen Tageskursen der letzten 10 Jahre.<br>Trefferquote je Zeitraum (80-%-Bereich / 50-%-Bereich, Ziel 80 % / 50 %): ${bhTxt||'—'}<br>${ntTxt}${niTxt}<br>Quartalszahlen-Wochen (aus dem Vorjahr erkannt) bekommen einen breiteren Bereich: im 10-Jahres-Test stieg die Trefferquote in solchen Wochen von 75,5 % auf 77,4 % (übrige Wochen 80 %).`}
@@ -824,8 +865,8 @@
   // ---------- AI analysis: a prompt with the live data, run with web search in the user's own Claude account
   function aiPrompt(s){const f=s.forecast,a=s.an||{},m=f?.month,lv=s.levels||[],now=new Date().toLocaleString(L,{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});
     const v=x=>val(x,s),pc=x=>pct(x,1),line=(k,x)=>x==null||x===''?'':`- ${k}: ${x}\n`;
-    const R=lv.filter(l=>l.side==='R').map(l=>`${v(l.p)} (${pc(l.dist_pct)}, ${l.touches}× berührt${l.chance5!=null?`, Chance darüber in 5 T.: ${Math.round(l.chance5*100)} %`:''})`).join('; ');
-    const S=lv.filter(l=>l.side==='S').map(l=>`${v(l.p)} (${pc(l.dist_pct)}, ${l.touches}× berührt${l.chance5!=null?`, Chance darunter in 5 T.: ${Math.round(l.chance5*100)} %`:''})`).join('; ');
+    const R=lv.filter(l=>l.side==='R').map(l=>`${v(l.p)} (${pc(l.dist_pct)}, ${l.touches}× berührt${lvChance(s,l)!=null?`, Chance darüber in 5 T.: ${Math.round(lvChance(s,l)*100)} %`:''})`).join('; ');
+    const S=lv.filter(l=>l.side==='S').map(l=>`${v(l.p)} (${pc(l.dist_pct)}, ${l.touches}× berührt${lvChance(s,l)!=null?`, Chance darunter in 5 T.: ${Math.round(lvChance(s,l)*100)} %`:''})`).join('; ');
     const news=(s.news||[]).slice(0,6).map(n=>`  • ${n.title} (${relTime(n.time)}${n.topic?`, ${n.topic}`:''})`).join('\n');
     const ev=f?.event?new Date(f.event.guess*86400000).toLocaleDateString(L,{day:'numeric',month:'long'}):null;
     const CAT={us:'stock',eu:'stock',index:'index',commodity:'commodity',crypto:s.ticker.endsWith('=X')?'fx':'crypto'}[s.cat]||'stock';
@@ -886,7 +927,7 @@ REGELN
 - Schließe mit dem Hinweis, dass dies eine allgemeine Information ist, keine persönliche Anlageberatung, und dass die persönliche Situation (Anlagehorizont, Risikobereitschaft, Steuern) entscheidend ist.`}
   const RATE={KAUFEN:'up',VERKAUFEN:'down',HALTEN:'hold'},WIRK={positiv:['▲','up'],negativ:['▼','down'],neutral:['●','']};
   function aiAge(iso){const h=(Date.now()-new Date(iso))/36e5;return h<1?'vor weniger als 1 Std.':h<36?`vor ${Math.round(h)} Std.`:`vor ${Math.round(h/24)} Tagen`}
-  function aiSrc(x){return x.quelle?` <small class="muted">${x.link?`<a href="${safeUrl(x.link)}" target="_blank" rel="noopener noreferrer">${esc(x.quelle)}</a>`:esc(x.quelle)}${x.datum?` · ${esc(new Date(x.datum).toLocaleDateString(L,{day:'numeric',month:'numeric'}))}`:''}</small>`:''}
+  function aiSrc(x){return x.quelle?` <small class="muted">${x.link?`<a href="${safeUrl(x.link)}" target="_blank" rel="noopener noreferrer">${esc(x.quelle)}</a>`:esc(x.quelle)}${x.datum?` · ${esc(new Date(x.datum).toLocaleDateString(L,{day:'numeric',month:'numeric'}))}`:''}${x.titel?` · Original: „${esc(x.titel.length>120?x.titel.slice(0,118)+'…':x.titel)}“`:''}</small>`:''}
   function aiPlanTrack(){const p=data?.aiTrack?.plan;if(!p?.n)return' Handelspläne werden nach Ablauf ihrer Gültigkeit geprüft (Kaufzone erreicht? danach zuerst Ziel 1 oder Stopp?).';
     return` Handelspläne (${p.n} abgeschlossen): Kaufzone erreicht in ${Math.round(p.entered*100)} %${p.n_entered?`; danach zuerst Ziel 1 in ${Math.round(p.target*100)} %, zuerst Stopp in ${Math.round(p.stop*100)} %, Ø Ergebnis ab Kauf ${pct(p.avg,1)}`:''}.`}
   function aiTrackText(){const t=data?.aiTrack;if(!t||!t.all?.n)return'Bilanz der KI: Jede Einschätzung wird mit dem Kurs gespeichert und nach 5 Handelstagen geprüft – die Auswertung füllt sich in den nächsten Tagen.'+aiPlanTrack();
@@ -894,20 +935,24 @@ REGELN
     return`Bilanz der KI (Kurs 5 Handelstage später): ${[r('kaufen','KAUFEN'),r('halten','HALTEN'),r('verkaufen','VERKAUFEN')].filter(Boolean).join('; ')}. Zum Vergleich alle Fälle: gestiegen in ${Math.round(t.all.up*100)} %. Nur wenn KAUFEN deutlich öfter steigt als VERKAUFEN, hat die KI echten Nutzen.`+aiPlanTrack()}
   // the AI's trading plan: levels relative to the current price plus the statistical chance (5 trading days)
   function aiPlan(a,s){const p=a.plan;if(!p)return'';const P=s.price,f=s.forecast,d=x=>pct((x/P-1)*100,0),until=new Date(new Date(a.at).getTime()+p.tage*864e5);
-    const ch=(x,above)=>f?Math.round((above?chanceAbove(f,x):1-chanceAbove(f,x))*100):null,expired=until<new Date();
+    const C=chanceFn(s,f),ch=(x,above)=>f?Math.round((above?C(x):1-C(x))*100):null,expired=until<new Date();
+    const q=p.quelle||{},src=k=>k in q?(q[k]?` · = ${esc(q[k])}`:' · <span class="free">frei gewählt, nicht aus den Daten</span>'):'';
     const row=(c,t,v,sub,txt)=>`<div class="pl ${c}"><span>${t}</span><b class="num">${v}</b><em>${sub}</em>${txt?`<small>${esc(txt)}</small>`:''}</div>`;
     const cb=ch(p.kauf_bis,false),ct=ch(p.ziel_1,true),cs=ch(p.stopp,false);
     return`<h4>Handelsplan der KI ${expired?'<span class="chip neg">abgelaufen</span>':`<span class="chip">gültig bis ${until.toLocaleDateString(L,{day:'numeric',month:'short'})}</span>`}</h4><div class="aiplan">
-      ${row('b','Kaufen in der Zone',`${val(p.kauf_von,s)} – ${val(p.kauf_bis,s)}`,`${d(p.kauf_von)} bis ${d(p.kauf_bis)}`,p.kauf_wann)}
-      ${row('t','Verkaufen bei Ziel 1',val(p.ziel_1,s),d(p.ziel_1),p.verkauf_wann)}
-      ${p.ziel_2?row('t','Ziel 2',val(p.ziel_2,s),d(p.ziel_2),''):''}
-      ${row('st','Absichern (Stopp)',val(p.stopp,s),d(p.stopp),'Schließt der Kurs darunter, ist der Plan gescheitert – verkaufen, um größere Verluste zu begrenzen.')}
+      ${row('b','Kaufen in der Zone',`${val(p.kauf_von,s)} – ${val(p.kauf_bis,s)}`,`${d(p.kauf_von)} bis ${d(p.kauf_bis)}${src('kauf_bis')}`,p.kauf_wann)}
+      ${row('t','Verkaufen bei Ziel 1',val(p.ziel_1,s),d(p.ziel_1)+src('ziel_1'),p.verkauf_wann)}
+      ${p.ziel_2?row('t','Ziel 2',val(p.ziel_2,s),d(p.ziel_2)+src('ziel_2'),''):''}
+      ${row('st','Absichern (Stopp)',val(p.stopp,s),d(p.stopp)+src('stopp'),'Schließt der Kurs darunter, ist der Plan gescheitert – verkaufen, um größere Verluste zu begrenzen.')}
       <p class="plnote">${p.begruendung?esc(p.begruendung)+' · ':''}${cb!=null?`Laut Prognosemodell schließt der Kurs in 5 Handelstagen mit ${cb} % in oder unter der Kaufzone, mit ${ct} % über Ziel 1 und mit ${cs} % unter dem Stopp.`:''} Abstände zum aktuellen Kurs ${val(P,s)}.</p></div>`}
+  // automatic fact check: prices and percentages in the AI's text that appear in its sources
+  function aiCheck(a){const c=a.check;if(!c||!c.n)return'';const all=c.ok===c.n;
+    return`<p class="aicheck ${all?'ok':'warn'}">${all?'✓':'⚠'} <b>Faktencheck:</b> ${c.ok} von ${c.n} Kurs- und Prozentangaben stehen so in den Schlagzeilen oder Kursdaten${all?'.':` – nicht gefunden: ${c.unbelegt.map(x=>`<span class="chip neg">${esc(x)}</span>`).join(' ')} (selbst berechnet oder von der KI ergänzt, mit Vorsicht lesen)`}.<small> Kursangaben werden genau geprüft, Prozentangaben nur grob.</small></p>`}
   function renderAi(a,s){const box=(k,t)=>{const r=a[k];return`<div class="airate ${RATE[r.urteil]||''}"><span>${t}</span><b>${r.urteil}</b><small>Konfidenz ${esc(r.konfidenz)}</small></div>`};
     const li=(arr,f)=>arr?.length?`<ul>${arr.map(f).join('')}</ul>`:'<p class="muted">Nichts Belegtes gefunden.</p>';
     $('aiBody').innerHTML=`<div class="airates">${box('kurzfristig','Kurzfristig · 1–4 Wochen')}${box('mittelfristig','Mittelfristig · 6–12 Monate')}</div>
       <p class="aimeta">Erstellt ${aiAge(a.at)} · ${a.n_news} Schlagzeilen aus ${a.sources} Quellen (Google News, Yahoo) · KI: ${esc(a.model||'')} · Kurs damals ${val(a.price,s)}</p>
-      <p class="aifazit">${esc(a.fazit)}</p>${a.lage?`<p>${esc(a.lage)}</p>`:''}${aiPlan(a,s)}
+      ${aiCheck(a)}<p class="aifazit">${esc(a.fazit)}</p>${a.lage?`<p>${esc(a.lage)}</p>`:''}${aiPlan(a,s)}
       <h4>Was ist neu?</h4>${li(a.neu,x=>`<li><b class="${(WIRK[x.wirkung]||WIRK.neutral)[1]}">${(WIRK[x.wirkung]||WIRK.neutral)[0]}</b> ${esc(x.text)}${x.art?` <span class="chip">${esc(x.art)}</span>`:''}${aiSrc(x)}</li>`)}
       <div class="aicols"><div><h4 class="up">Dafür spricht</h4>${li(a.bull,x=>`<li>${esc(x)}</li>`)}</div><div><h4 class="down">Dagegen spricht</h4>${li(a.bear,x=>`<li>${esc(x)}</li>`)}</div></div>
       <h4>Szenarien für 1 Monat</h4>${(a.szenarien||[]).map(x=>`<div class="aisc ${x.name==='positiv'?'up':x.name==='negativ'?'down':''}"><span><b>${esc(x.name)}</b> ${esc(x.spanne)}</span><i><b style="width:${Math.max(0,Math.min(100,x.wahrscheinlichkeit))}%"></b></i><em>${x.wahrscheinlichkeit} %</em><small>${esc(x.ausloeser)}</small></div>`).join('')}
@@ -923,10 +968,10 @@ REGELN
     if(s.ai){try{const r=await fetch(`api/ai/${s.ticker.replace(/[^A-Za-z0-9]/g,'_')}.json?v=${encodeURIComponent(s.ai.at)}`);if(!r.ok)throw 0;renderAi(await r.json(),s)}catch{$('aiBody').innerHTML='<p class="muted">Die KI-Analyse konnte nicht geladen werden.</p>'}}
     const q=encodeURIComponent(t);$('aiOpen').href=q.length<14000?'https://claude.ai/new?q='+q:'https://claude.ai/new';$('aiDlg').showModal()}
   async function copyAi(){const t=$('aiText').value;try{await navigator.clipboard.writeText(t)}catch{ $('aiText').select();document.execCommand('copy')}showToast('Prompt kopiert – in Claude, ChatGPT oder Gemini einfügen.')}
-  $('aiBtn').onclick=openAi;$('aiCopy').onclick=copyAi;$('aiOpen').onclick=()=>{navigator.clipboard?.writeText($('aiText').value).then(()=>showToast('Prompt kopiert – falls er in Claude fehlt: Strg+V')).catch(()=>{})};
+  $('aiBtn').onclick=openAi;$('fsBtn').onclick=toggleFs;$('aiCopy').onclick=copyAi;$('aiOpen').onclick=()=>{navigator.clipboard?.writeText($('aiText').value).then(()=>showToast('Prompt kopiert – falls er in Claude fehlt: Strg+V')).catch(()=>{})};
   $('aiClose').onclick=()=>$('aiDlg').close();$('aiDlg').addEventListener('click',e=>{if(e.target===$('aiDlg'))$('aiDlg').close()});
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=23',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=24',{updateViaCache:'none'}).catch(()=>{});
   </script>
 
 </body>

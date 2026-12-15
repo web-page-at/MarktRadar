@@ -30,10 +30,14 @@ from math import exp, log, sqrt, sumprod
 
 HORIZON = 5                       # main forecast: one trading week
 MONTH = 21                        # about one calendar month of trading days
-HORIZONS = [1, 2, 3, 4, 5, MONTH]  # every one gets its own fitted and tested range model
+YEAR = 252                        # about one year of trading days
+HORIZONS = [1, 2, 3, 4, 5, MONTH, YEAR]  # every one gets its own fitted and tested range model
+SHORT = [h for h in HORIZONS if h <= MONTH]  # company-news weeks only matter up to one month
 QUANTILES = [0.10, 0.25, 0.50, 0.75, 0.90]  # 80% range, 50% range, middle
-MODEL_VERSION = "3.3"
+MODEL_VERSION = "3.4"
 EVENT_CATS = ("us", "eu")  # stocks: quarterly results
+EQUITY_CATS = ("us", "eu", "index")
+EQUITY_DRIFT = log(1.06)  # 1-year middle for stocks and indices: +6 % a year (long-run price return), others ±0
 EVENT_CAL = {1: 3, 2: 4, 3: 6, 4: 7, 5: 8, 21: 31}  # calendar days covered by h trading days
 TEND_LAMBDA = 10000.0  # strong shrinkage: the tendency signal is small and must not overfit
 FEATURE_NAMES = [
@@ -273,6 +277,9 @@ def _datasets(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, f
         ev = event_days(s) if (cats or {}).get(ticker) in EVENT_CATS else None
         n = len(c)
         lr = [0.0] + [log(c[i] / c[i - 1]) if c[i] > 0 and c[i - 1] > 0 else 0.0 for i in range(1, n)]
+        cum = [0.0]
+        for x in lr:
+            cum.append(cum[-1] + x * x)     # cum[j] = sum of lr[0..j-1]²
         # The final bar may still be trading, so it is never used as a target.
         for i in range(n - 1 - HORIZONS[0]):
             if df[i] is None or vf[i] is None:
@@ -281,21 +288,22 @@ def _datasets(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, f
             for h in HORIZONS:
                 if i + h > n - 2:
                     break
-                tg[h] = (log(c[i + h] / c[i]), sqrt(sum(lr[j] ** 2 for j in range(i + 1, i + h + 1)) / h))
-            flags = {h: expected_event(ev, s["day"][i], h) is not None for h in tg} if ev is not None else None
+                tg[h] = (log(c[i + h] / c[i]), sqrt(max(0.0, cum[i + h + 1] - cum[i + 1]) / h))
+            flags = {h: expected_event(ev, s["day"][i], h) is not None for h in tg if h <= MONTH} if ev is not None else None
             rows.append((s["day"][i], ticker, df[i], vf[i], tg, tend_features(vx[i], v3[i]), flags))
     rows.sort(key=lambda r: (r[0], r[1]))
     return rows
 
 
-def _fit(rows, lam: float, cats: dict[str, str] | None = None) -> dict:
+def _fit(rows, lam: float, cats: dict[str, str] | None = None, hs: list[int] | None = None, direction: bool = True) -> dict:
     """Fit the direction model (5 days) and one volatility/range model per horizon."""
-    drows = [r for r in rows if HORIZON in r[4]]
-    z, means, sds = _standardize([r[2] for r in drows])
-    y = [1 if r[4][HORIZON][0] > 0 else 0 for r in drows]
-    w = fit_logit(z, y, lam)
-    state = {"logit": w, "means": means, "sds": sds, "har": {}, "q": {}, "q_by": {}, "q_event": {}}
-    for h in HORIZONS:
+    state = {"har": {}, "q": {}, "q_by": {}, "q_event": {}, "drift": {}}
+    if direction:
+        drows = [r for r in rows if HORIZON in r[4]]
+        z, means, sds = _standardize([r[2] for r in drows])
+        y = [1 if r[4][HORIZON][0] > 0 else 0 for r in drows]
+        state.update({"logit": fit_logit(z, y, lam), "means": means, "sds": sds})
+    for h in hs or HORIZONS:
         hr = [r for r in rows if h in r[4]]
         hw, s2 = fit_ols([r[3] for r in hr], [log(max(r[4][h][1], 1e-4)) for r in hr])
         state["har"][str(h)] = [hw, s2]
@@ -304,19 +312,31 @@ def _fit(rows, lam: float, cats: dict[str, str] | None = None) -> dict:
         for r in hr:
             z_ = r[4][h][0] / predicted_vol(state, r[3], h)
             scaled_by.setdefault(r[1], []).append(z_)
-            if r[6] is not None:
-                (ev_z if r[6].get(h) else no_z).append(z_)
+            if r[6] is not None and h in r[6]:
+                (ev_z if r[6][h] else no_z).append(z_)
         qs = lambda vals: [_quantile(vals, q) for q in QUANTILES]
         pooled_q = qs(sorted(v for vals in scaled_by.values() for v in vals))
         state["q"][str(h)] = pooled_q
         if len(ev_z) > 300 and len(no_z) > 300:
             state["q_event"][str(h)] = [qs(sorted(ev_z)), qs(sorted(no_z))]
         # Per-asset quantiles (fat tails differ between TSLA and BRK-B), shrunk toward the pooled ones.
+        # Overlapping windows: a 1-year sample holds far fewer independent years than rows, so the
+        # per-asset shape is trusted less there (k grows with the horizon beyond one month).
+        k_ = 750 if h <= MONTH else 750 * h / MONTH
         by = {}
         for t, vals in scaled_by.items():
-            own, wt = qs(sorted(vals)), len(vals) / (len(vals) + 750)
+            own, wt = qs(sorted(vals)), len(vals) / (len(vals) + k_)
             by[t] = [wt * a + (1 - wt) * b for a, b in zip(own, pooled_q)]
         state["q_by"][str(h)] = by
+        if h > MONTH:
+            # Long horizons: the middle is NOT learned from these assets. They were picked in 2026, so they are the
+            # winners of the last ten years, and their past rise (NVDA, AMD: +40–60 % a year) would be carried forward.
+            # Fixed instead: stocks and indices +6 % a year, commodities, crypto and currencies ±0. Only the width is
+            # fitted. Walk-forward, 1 year (Dec 2026): 80 % range hit 79.3 %, 50 % range 50.4 %.
+            state["drift"][str(h)] = {t: (EQUITY_DRIFT * h / YEAR if (cats or {}).get(t) in EQUITY_CATS else 0.0)
+                                      for t in scaled_by}
+    if not direction:
+        return state
     pooled = sum(y) / len(y)
     ups: dict[str, list[int]] = {}
     for r, yy in zip(drows, y):
@@ -356,10 +376,15 @@ def predicted_vol(state: dict, vf: list[float], h: int = HORIZON) -> float:
     return exp(w[0] + sumprod(w[1:], vf) + s2 / 2) * sqrt(h)
 
 
-def _quantiles(state: dict, ticker: str, h: int, event: bool | None = None) -> list[float]:
+def _quantiles(state: dict, ticker: str, h: int, event: bool | None = None, pv: float | None = None) -> list[float]:
     """Per-asset quantiles of the scaled h-day return. For stocks the shape is adjusted for weeks
-    with (wider) and without (slightly narrower) expected company news."""
+    with (wider) and without (slightly narrower) expected company news. Long horizons: the middle is the fixed
+    drift (needs the predicted volatility pv to convert it into scaled units)."""
     q = state["q_by"][str(h)].get(ticker, state["q"][str(h)])
+    dr = (state.get("drift") or {}).get(str(h))
+    if dr is not None and pv:
+        c = dr.get(ticker, 0.0) / pv
+        q = [x - q[2] + c for x in q]
     qe = (state.get("q_event") or {}).get(str(h))
     if event is None or not qe:
         return q
@@ -385,20 +410,27 @@ def train(universe: dict[str, dict], spy: dict[int, float], vix: dict[int, float
     for fi, k in enumerate(folds):
         if progress:
             progress(f"Walk-forward test {fi + 1}/{len(folds)}")
-        cutoff = days[max(0, k - max(HORIZONS))]  # purge: no training target may reach into the test period
+        cutoff = days[max(0, k - MONTH)]  # purge: no training target may reach into the test period
         t0, t1 = days[k], days[k + test_days] if k + test_days < len(days) else days[-1] + 1
         train_rows = [r for r in rows if r[0] < cutoff]
         test_rows = [r for r in rows if t0 <= r[0] < t1]
         if not test_rows or len(train_rows) < 1000:
             continue
-        st = _fit(train_rows, lam, cats)
+        st = _fit(train_rows, lam, cats, hs=SHORT)
+        # the 1-year range: trained only on years that ended before the test period starts
+        long_rows = [r for r in rows if r[0] < days[max(0, k - YEAR)] and YEAR in r[4]]
+        st_long = _fit(long_rows, lam, cats, hs=[YEAR], direction=False) if len(long_rows) > 2000 else None
         for r in test_rows:
             if HORIZON in r[4]:
                 base = st["base"].get(r[1], st["base_pooled"])
                 preds.append((r[1], _raw_prob(st, r[2]), base, 1 if r[4][HORIZON][0] > 0 else 0,
                               tendency(st, r[1], (cats or {}).get(r[1]), r[5]), r[0]))
             for h, (fut, _) in r[4].items():
-                pv, q = predicted_vol(st, r[3], h), _quantiles(st, r[1], h, r[6].get(h) if r[6] is not None else None)
+                m_ = st_long if h == YEAR else st
+                if m_ is None:
+                    continue
+                pv = predicted_vol(m_, r[3], h)
+                q = _quantiles(m_, r[1], h, r[6].get(h) if r[6] is not None else None, pv)
                 ranges[h].append((r[1], q[0] * pv, q[1] * pv, q[3] * pv, q[4] * pv, fut))
     if progress:
         progress("Training final model")
@@ -509,11 +541,12 @@ def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict
     dp = 5 if price < 20 else 2
     ev = event_days(positive(s)) if cat in EVENT_CATS else None
     today = s["day"][-1]
-    ev_flag = {h: expected_event(ev, today, h) for h in HORIZONS} if ev is not None else None
+    ev_flag = {h: expected_event(ev, today, h) for h in SHORT} if ev is not None else None
 
     def rng(h):
-        flag = (ev_flag[h] is not None) if ev_flag is not None else None
-        pv, q = predicted_vol(state, vf, h), _quantiles(state, ticker, h, flag)
+        flag = (ev_flag[h] is not None) if ev_flag is not None and h in ev_flag else None
+        pv = predicted_vol(state, vf, h)
+        q = _quantiles(state, ticker, h, flag, pv)
         px = [round(price * exp(x * pv), dp) for x in q]
         return {"k": h, "low": px[0], "low50": px[1], "mid": px[2], "high50": px[3], "high": px[4],
                 "low_pct": round((exp(q[0] * pv) - 1) * 100, 2), "high_pct": round((exp(q[4] * pv) - 1) * 100, 2), "pv": pv}
@@ -524,6 +557,14 @@ def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict
     for d in days:
         d.pop("pv", None)
     month.pop("pv")
+    bh = (state.get("metrics") or {}).get("by_horizon") or {}
+    month["coverage"] = (bh.get(str(MONTH)) or {}).get("coverage")
+    year = None
+    if str(YEAR) in state["har"]:
+        year = rng(YEAR)
+        year.pop("pv")
+        year["coverage"] = (bh.get(str(YEAR)) or {}).get("coverage")
+        year["coverage50"] = (bh.get(str(YEAR)) or {}).get("coverage50")
     annual = pv / sqrt(HORIZON) * sqrt(252)
     tm = state["metrics"].get("tendency", {})
     signal = "Leaning higher" if p_up > 0.5 else "Leaning lower"
@@ -546,6 +587,7 @@ def forecast(state: dict, ticker: str, s: dict, spy: dict[int, float], vix: dict
         "low_pct": week["low_pct"], "high_pct": week["high_pct"],
         "days": days,
         "month": month,
+        "year": year,
         # likely date of company news (same week as last year) if it falls into the coming month
         "event": ({"last_year": ev_flag[MONTH], "guess": max(ev_flag[MONTH] + 364, today + 1), "in_week": ev_flag[HORIZON] is not None}
                   if ev_flag and ev_flag[MONTH] is not None else None),

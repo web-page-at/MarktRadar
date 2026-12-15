@@ -168,12 +168,12 @@ def user_prompt(stock: dict, news: list[dict]) -> str:
         "", "MARKETRADAR-DATEN (aus Tageskursen):",
         f"- Kurs {v(s.get('price'))}, heute {_pct(s.get('change'))}",
         f"- 1 Woche {_pct(a.get('w1'))}, 1 Monat {_pct(a.get('m1'))}, 3 Monate {_pct(a.get('m3'))}, seit Jahresbeginn {_pct(a.get('ytd'))}, 1 Jahr {_pct(a.get('y1'))}",
-        f"- 12-Monats-Hoch {v(a.get('hi'))}, -Tief {v(a.get('lo'))}; Abstand 200-Tage-Schnitt {_pct(a.get('dist200'))}; RSI {_num(a.get('rsi'), 0)}; Schwankung {_num(a.get('volA'), 0)} % pro Jahr",
+        f"- 12-Monats-Hoch {v(a.get('hi'))}, -Tief {v(a.get('lo'))}; 50-Tage-Schnitt {v(a.get('s50'))}, 200-Tage-Schnitt {v(a.get('s200'))} (Abstand {_pct(a.get('dist200'))}); RSI {_num(a.get('rsi'), 0)}; Schwankung {_num(a.get('volA'), 0)} % pro Jahr",
         "- Widerstände: " + ("; ".join(f"{v(l['p'])} ({_pct(l['dist_pct'])})" for l in lv if l["side"] == "R") or "—"),
         "- Unterstützungen: " + ("; ".join(f"{v(l['p'])} ({_pct(l['dist_pct'])})" for l in lv if l["side"] == "S") or "—"),
     ]
     if f:
-        lines.append(f"- Statistischer Bereich 5 Handelstage (80 %): {v(f.get('low'))} – {v(f.get('high'))}, Mitte {v(f.get('mid'))}")
+        lines.append(f"- Statistischer Bereich 5 Handelstage (80 %): {v(f.get('low'))} – {v(f.get('high'))}, wahrscheinlich (50 %): {v(f.get('low50'))} – {v(f.get('high50'))}, Mitte {v(f.get('mid'))}")
         m = f.get("month") or {}
         if m:
             lines.append(f"- Statistischer Bereich 1 Monat (80 %): {v(m.get('low'))} – {v(m.get('high'))}, Mitte {v(m.get('mid'))}")
@@ -281,12 +281,99 @@ def plan(raw: dict, price: float | None) -> dict | None:
             "begruendung": str(p.get("begruendung", ""))[:300]}
 
 
+# ---------------------------------------------------------------- fact check
+_NUM = re.compile(r"(?<![\w.,])([-+−]?\d[\d.,]*\d|[-+−]?\d)(\s?(?:%|\$|€|Euro|EUR|Dollar|USD|Pkt\.?|Punkte))?", re.I)
+_DATE = re.compile(r"\b\d{1,2}\.\d{1,2}\.(?:\d{2,4})?|\b(?:19|20)\d{2}-\d{2}-\d{2}\b")
+# not prices: dates, source numbers "(Nr. 6, 7)", indicator values "RSI 32", time spans "30 Tage", quarters "Q3"
+_SKIP = re.compile(r"\b\d{1,2}\.\d{1,2}\.(?:\d{2,4})?|\b(?:19|20)\d{2}-\d{2}-\d{2}\b|Nr\.?\s*\d+(?:\s*(?:,|und|&|/)\s*\d+)*"
+                   r"|\b(?:RSI|MACD|KGV|Q)\s*(?:von\s*|bei\s*)?\d+(?:[.,]\d+)?"
+                   r"|\d+(?:[–-]\d+)?\s*(?:Handels)?(?:Tage|Tagen|Wochen|Monate|Monaten|Jahre|Jahren|Stunden|Minuten|Mal\b|x\b)", re.I)
+
+
+def _vals(tok: str) -> tuple[set[float], int]:
+    """Possible values of a written number (German "1.234,5" or English "1,234.5") and its decimals."""
+    t = tok.replace("−", "-").lstrip("+")
+    body = t.lstrip("-")
+    out = set()
+    for th, dec in ((".", ","), (",", ".")):
+        if body.count(dec) > 1:
+            continue
+        if th in body and not re.fullmatch(r"\d{1,3}(?:\%s\d{3})+(?:\%s\d+)?" % (th, dec), body):
+            continue
+        try:
+            out.add(float(t.replace(th, "").replace(dec, ".")))
+        except ValueError:
+            pass
+    last = re.split(r"[.,]", body)[-1] if re.search(r"[.,]", body) else ""
+    return out, (len(last) if last and len(last) != 3 else 0)
+
+
+def factcheck(texts: list[str], source: str, price: float | None) -> dict:
+    """Which prices and percentages in the AI's text appear in its input (data block and headlines)?
+    Percentages may also be the distance between the price and a value from the input."""
+    vals, pcts = set(), set()
+    for m in _NUM.finditer(_SKIP.sub(" ", source)):
+        v, _ = _vals(m.group(1))
+        (pcts if (m.group(2) or "").strip() == "%" else vals).update(v)
+    if price:
+        pcts |= {(x / price - 1) * 100 for x in vals if 0.2 * price <= x <= 5 * price}
+    pcts |= {abs(x) for x in pcts}
+    n, bad = 0, []
+    for text in texts:
+        for m in _NUM.finditer(_SKIP.sub(" ", text or "")):
+            cand, dec = _vals(m.group(1))
+            unit = (m.group(2) or "").strip()
+            if not cand:
+                continue
+            if unit == "%":
+                pool = pcts
+                if all(abs(x) <= 1 for x in cand) and dec == 0:
+                    continue
+            else:
+                money = bool(unit) or (price and any(0.2 * price <= x <= 5 * price for x in cand))
+                if not money or (not unit and dec == 0 and all(1990 <= x <= 2035 for x in cand)):
+                    continue
+                pool = vals
+            n += 1
+            if not any(abs(abs(x) - abs(b)) <= max(0.004 * abs(b), 0.51 * 10 ** -dec) for x in cand for b in pool):
+                bad.append(m.group(0).strip())
+    return {"n": n, "ok": n - len(bad), "unbelegt": list(dict.fromkeys(bad))[:8]}
+
+
+def plan_sources(pl: dict, stock: dict) -> dict:
+    """Where each level of the trading plan comes from (data value it matches), or None if chosen freely."""
+    f, a = stock.get("forecast") or {}, stock.get("an") or {}
+    m = f.get("month") or {}
+    refs = [(l["p"], ("Widerstand" if l["side"] == "R" else "Unterstützung") + f" ({l.get('touches', 1)}× berührt)")
+            for l in stock.get("levels") or [] if l.get("p")]
+    refs += [(f.get(k), t) for k, t in (("low", "unterer Rand 5-Tage-Bereich"), ("low50", "unterer Rand wahrscheinlicher 5-Tage-Bereich"),
+                                         ("high50", "oberer Rand wahrscheinlicher 5-Tage-Bereich"), ("high", "oberer Rand 5-Tage-Bereich"))]
+    refs += [(m.get(k), t) for k, t in (("low", "unterer Rand Monatsbereich"), ("low50", "unterer Rand wahrscheinlicher Monatsbereich"),
+                                         ("high50", "oberer Rand wahrscheinlicher Monatsbereich"), ("high", "oberer Rand Monatsbereich"))]
+    refs += [(a.get("s50"), "50-Tage-Schnitt"), (a.get("s200"), "200-Tage-Schnitt"), (a.get("hi"), "12-Monats-Hoch"), (a.get("lo"), "12-Monats-Tief")]
+    refs = [(r, t) for r, t in refs if isinstance(r, (int, float)) and r > 0]
+    out = {}
+    for k in ("kauf_von", "kauf_bis", "ziel_1", "ziel_2", "stopp"):
+        v = pl.get(k)
+        if not v or not refs:
+            continue
+        d, r, t = min((abs(v / r - 1), r, t) for r, t in refs)
+        if d <= 0.012:
+            out[k] = t
+        elif k == "stopp":          # a stop is set a little below a support or range edge
+            below = [(r / v - 1, t) for r, t in refs if 0 < r / v - 1 <= 0.05]
+            out[k] = f"knapp unter {min(below)[1]}" if below else None
+        else:
+            out[k] = None
+    return out
+
+
 def clean(raw: dict, news: list[dict], price: float | None = None) -> dict:
     """Check the answer: known ratings only, references resolved to real links, nothing missing."""
     def ref(nr):
         try:
             n = news[int(nr) - 1]
-            return {"quelle": n["source"], "datum": n["time"][:10], "link": n["link"]}
+            return {"quelle": n["source"], "datum": n["time"][:10], "link": n["link"], "titel": n["title"]}
         except (TypeError, ValueError, IndexError):
             return {}
 
@@ -378,6 +465,14 @@ def run(stocks: list[dict], store: dict, minutes: float = 50, log=print, only: l
         fails.pop(s["ticker"], None)
         at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         a = clean(res, news, s["price"])
+        txt = [a["fazit"], a["lage"], *a["bull"], *a["bear"], *a["risiken"], *(x["text"] for x in a["neu"]),
+               *(x["ereignis"] for x in a["termine"]), *(x["aussage"] + " " + x["kommentar"] for x in a["prognosen"])]
+        for r_ in (a["kurzfristig"], a["mittelfristig"]):
+            txt += [r_["begruendung"], r_["aendert_sich_wenn"]]
+        if a["plan"]:
+            txt += [a["plan"]["kauf_wann"], a["plan"]["verkauf_wann"], a["plan"]["begruendung"]]
+            a["plan"]["quelle"] = plan_sources(a["plan"], s)
+        a["check"] = factcheck(txt, msgs[1]["content"], s["price"])
         a.update({"at": at, "model": AI_LABEL, "price": s["price"], "n_news": len(news),
                   "sources": len({n["source"] for n in news}), "ticker": s["ticker"], "name": s["name"]})
         store["by"][s["ticker"]] = a
@@ -388,7 +483,7 @@ def run(stocks: list[dict], store: dict, minutes: float = 50, log=print, only: l
             h["plan"] = [pl["kauf_von"], pl["kauf_bis"], pl["ziel_1"], pl["stopp"], pl["tage"]]
         store["hist"].append(h)
         log(f"AI analysis {s['ticker']}: {a['kurzfristig']['urteil']} / {a['mittelfristig']['urteil']} "
-            f"(plan {'ok' if a['plan'] else 'none'}, {len(news)} headlines, {durations[-1]:.0f} s, {info['prompt_tokens']} in / {info['answer_tokens']} out tokens, {info['tok_s']} tok/s)")
+            f"(plan {'ok' if a['plan'] else 'none'}, numbers {a['check']['ok']}/{a['check']['n']} found, {len(news)} headlines, {durations[-1]:.0f} s, {info['prompt_tokens']} in / {info['answer_tokens']} out tokens, {info['tok_s']} tok/s)")
     store["hist"] = store["hist"][-6000:]
     left = 0 if (only or broken) else max(0, len(todo) - handled)
     return {"done": done, "failed": failed, "left": left}
