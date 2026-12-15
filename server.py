@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 from urllib.request import Request, urlopen
 
+import ai
 import model
 
 ROOT = Path(__file__).resolve().parent
@@ -961,6 +962,21 @@ def build_static(out_dir: Path, state_dir: Path) -> None:
     (out_dir / "api").mkdir(exist_ok=True)
     for name in STATIC_FILES:
         shutil.copy2(ROOT / name, out_dir / name)
+    # background AI analysis (GitHub Models): a few assets per run, each about once a day
+    ai_file = state_dir / "ai.json"
+    try:
+        ai_store = json.loads(ai_file.read_text(encoding="utf-8")) if ai_file.exists() else {}
+    except ValueError:
+        ai_store = {}
+    try:
+        ai.run(_snapshot["stocks"], ai_store, ai.token_from_env())
+    except Exception as e:  # the site must never fail because of the AI part
+        print(f"AI analysis failed: {e}")
+    closes = {t: (d["day"], d["c"]) for t, d in _universe.items() if d and d.get("c")}
+    for st_ in _snapshot["stocks"]:
+        a_ = ai_store.get("by", {}).get(st_["ticker"])
+        st_["ai"] = ai.summary(a_) if a_ else None
+    _snapshot["aiTrack"] = ai.score(ai_store, closes)
     snap = {**_snapshot, "static": True, "refresh_seconds": STATIC_REFRESH_SECONDS,
             "status": {"phase": "ready", "message": "Up to date", "error": None, "refreshing": False, "last_attempt": now_iso()}}
     (out_dir / "api" / "overview").write_text(json.dumps(snap, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -971,6 +987,10 @@ def build_static(out_dir: Path, state_dir: Path) -> None:
     (out_dir / "api" / "history").mkdir(exist_ok=True)
     for t in _universe:
         (out_dir / "api" / "history" / f"{safe_name(t)}.json").write_text(json.dumps(history_payload(t), separators=(",", ":")), encoding="utf-8")
+    (out_dir / "api" / "ai").mkdir(exist_ok=True)
+    for t, a_ in ai_store.get("by", {}).items():
+        (out_dir / "api" / "ai" / f"{safe_name(t)}.json").write_text(json.dumps(a_, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    ai_file.write_text(json.dumps(ai_store, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (out_dir / ".nojekyll").write_text("")
     if _model_state:
         model_file.write_text(json.dumps(_model_state), encoding="utf-8")

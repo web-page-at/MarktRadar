@@ -20,6 +20,7 @@ permissions:
   pages: write
   id-token: write
   actions: write
+  models: read
 
 concurrency:
   group: marktradar
@@ -51,8 +52,10 @@ jobs:
             echo "No saved state yet - starting fresh."
           fi
 
-      - name: Load data, forecast, build site
+      - name: Load data, forecast, AI analysis, build site
         id: build
+        env:
+          GH_MODELS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python server.py --build site --state state
 
       - name: Save state

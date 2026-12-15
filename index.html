@@ -134,6 +134,23 @@
     .rbar i{position:absolute;top:-6px;width:3px;height:18px;border-radius:2px;background:var(--ink)}
     .rlabels{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
     .trust{display:block;color:var(--ink-2);font-size:12.5px;margin-top:10px}
+    .aibtn{float:right;border:1px solid var(--line-2);background:var(--panel-2);color:var(--ink);font-size:12px;font-weight:700;border-radius:99px;padding:5px 11px;cursor:pointer;margin-top:-3px}.aibtn:hover{border-color:var(--blue)}
+    .aidlg{border:1px solid var(--line-2);border-radius:16px;background:var(--panel);color:var(--ink);padding:16px;width:min(640px,94vw);max-height:90vh}.aidlg::backdrop{background:rgba(0,0,0,.55)}
+    .aibtn b.up,.airate.up b,.aicols h4.up{color:var(--green-ink)}.aibtn b.down,.airate.down b,.aicols h4.down{color:var(--red-ink)}
+    .airates{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 4px}.airate{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel-2)}.airate.up{border-color:color-mix(in srgb,var(--green) 50%,transparent)}.airate.down{border-color:color-mix(in srgb,var(--red) 50%,transparent)}
+    .airate span{display:block;font-size:11.5px;color:var(--muted)}.airate b{display:block;font-size:22px;font-weight:900;letter-spacing:.5px;margin:2px 0}.airate small{color:var(--muted);font-size:11.5px}
+    .aimeta{font-size:11.5px!important;color:var(--muted)!important;margin:4px 0 8px!important}.aifazit{font-size:14px!important;font-weight:600;color:var(--ink)!important}
+    .aidlg h4{font-size:13px;margin:14px 0 6px}.aidlg ul{margin:0;padding-left:0;list-style:none}.aidlg li{font-size:13px;line-height:1.45;margin:0 0 6px;color:var(--ink-2)}.aidlg li>b.up{color:var(--green)}.aidlg li>b.down{color:var(--red)}.aidlg li .chip{font-size:10px;padding:1px 6px;margin-left:3px}
+    .aicols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.aicols li{padding-left:2px}
+    .aisc{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(50px,1fr) 38px;gap:8px;align-items:center;font-size:12.5px;margin:4px 0}.aisc i{height:8px;border-radius:5px;background:var(--panel-2);display:block;overflow:hidden}.aisc i b{display:block;height:100%;background:var(--faint)}.aisc.up i b{background:var(--green)}.aisc.down i b{background:var(--red)}.aisc em{font-style:normal;font-weight:800;text-align:right}.aisc small{grid-column:1/-1;margin:0!important;color:var(--muted)}
+    .aitrack{font-size:12px!important;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel-2)}
+    .aiown{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.aiown summary{cursor:pointer;font-weight:700;font-size:13px}
+    @media(max-width:560px){.aicols,.airates{grid-template-columns:1fr}}
+    .aidlg p{font-size:13px;line-height:1.45;margin:8px 0 10px;color:var(--ink-2)}.aidlg small{display:block;color:var(--muted);font-size:11.5px;line-height:1.4;margin-top:10px}
+    .aihead{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:15px}.aix{border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer}
+    .aidlg textarea{width:100%;box-sizing:border-box;font:12px/1.45 ui-monospace,Consolas,monospace;background:var(--panel-2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical}
+    .aiacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.aigo,.aicp{flex:1;min-width:150px;text-align:center;font-weight:800;font-size:13.5px;border-radius:10px;padding:11px 14px;cursor:pointer;text-decoration:none}
+    .aigo{background:var(--ink);color:var(--panel);border:0}.aicp{background:var(--panel-2);color:var(--ink);border:1px solid var(--line-2)}
     .linkbtn{border:0;background:none;color:var(--blue);font-size:12.5px;font-weight:700;padding:8px 0 0}
     .ladder{margin:10px 0;border:1px solid var(--line);border-radius:12px;padding:10px 12px}.lad-h{font-size:12.5px;font-weight:700;margin-bottom:6px}
     .lad-r{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(50px,1fr) 38px;gap:8px;align-items:center;font-size:12.5px;padding:3px 0}.lad-r span{line-height:1.3}.lad-r small{color:var(--muted)}
@@ -278,7 +295,7 @@
 
       <div class="side">
         <article class="panel card">
-          <div class="ptitle">Ausblick: nächste Woche</div><div class="pmeta">Was ist in den nächsten 5 Handelstagen realistisch?</div>
+          <div class="ptitle">Ausblick: nächste Woche <button class="aibtn" id="aiBtn" type="button">🤖 KI-Analyse</button></div><div class="pmeta">Was ist in den nächsten 5 Handelstagen realistisch?</div>
           <div class="bigrange"><span>Der Kurs liegt wahrscheinlich zwischen</span><b class="num" id="rangeText">—</b>
             <div class="rbar"><i id="rangeNow" style="left:50%"></i></div>
             <div class="rlabels"><span id="rangeLow">—</span><span>jetzt</span><span id="rangeHigh">—</span></div>
@@ -353,6 +370,16 @@
   </nav>
   <div class="toast" id="toast" role="status"></div>
 
+  <dialog class="aidlg" id="aiDlg" aria-labelledby="aiTitle">
+    <div class="aihead"><b id="aiTitle">🤖 KI-Analyse: <span id="aiName"></span></b><button class="aix" id="aiClose" type="button" aria-label="Schließen">✕</button></div>
+    <div id="aiBody"></div>
+    <details class="aiown"><summary>Eigene Analyse mit Live-Websuche (Prompt für Claude, ChatGPT oder Gemini)</summary>
+      <p>Dieser ausführliche Prompt enthält alle aktuellen marketRadar-Daten. Eine KI mit Websuche durchsucht damit selbst das Internet und erstellt eine Analyse mit Einschätzung <b>Kaufen / Halten / Verkaufen</b>.</p>
+      <textarea id="aiText" readonly rows="10"></textarea>
+      <div class="aiacts"><a class="aigo" id="aiOpen" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">In Claude öffnen ↗</a><button class="aicp" id="aiCopy" type="button">Prompt kopieren</button></div>
+      <small>Läuft in deinem eigenen KI-Konto (in Claude die Websuche einschalten). Ist der Prompt dort unvollständig, den kopierten Prompt einfügen.</small>
+    </details>
+  </dialog>
   <script>
   'use strict';
   const $=id=>document.getElementById(id);
@@ -641,6 +668,7 @@
     const ti=tendInfo(f);$('pUp').innerHTML=ti.even?'↔ offen':`<span class="${ti.up?'up':'down'}">${ti.arrow} ${ti.word}</span>`;
     $('pUpText').textContent=ti.even?`${Math.round(f.p_up*100)} % höher, ${100-Math.round(f.p_up*100)} % tiefer – praktisch ein Münzwurf. Aussagekräftig ist hier der Bereich.`:`${ti.pct} % Wahrscheinlichkeit${f.tend_hit!=null?` · im Test ${Math.round(f.tend_hit*100)} von 100 richtig`:''}`;
     renderLadder(s,f);
+    $('aiBtn').innerHTML=s.ai?`🤖 KI: <b class="${RATE[s.ai.short]||''}">${s.ai.short}</b>`:'🤖 KI-Analyse';
     $('dirNote').textContent=`Tendenz aus der bisherigen Aufwärtsquote von ${s.name} (${Math.round(f.base_rate*100)} %) und der aktuellen Marktangst (VIX ${f.vix!=null?num(f.vix,1):'—'}${f.tend_shift?`, ${f.tend_shift>0?'+':'−'}${num(Math.abs(f.tend_shift)*100,1)} Punkte`:''}). Neu berechnet bei jedem Update (etwa alle 5 Min.). Ein schwaches Signal – keine Gewissheit.`;
     $('risk').textContent=RISK[f.risk]||f.risk;$('riskText').textContent=`meist ± ${num(f.vol_5d_pct,1)} % pro Woche`}
   // "Wo steht der Kurs in 5 Handelstagen?" - concrete prices with their chance
@@ -774,8 +802,101 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(assets.length){renderStrip();renderRows();renderSelected()}});
   document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.range===range));
+
+  // ---------- AI analysis: a prompt with the live data, run with web search in the user's own Claude account
+  function aiPrompt(s){const f=s.forecast,a=s.an||{},m=f?.month,lv=s.levels||[],now=new Date().toLocaleString(L,{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});
+    const v=x=>val(x,s),pc=x=>pct(x,1),line=(k,x)=>x==null||x===''?'':`- ${k}: ${x}\n`;
+    const R=lv.filter(l=>l.side==='R').map(l=>`${v(l.p)} (${pc(l.dist_pct)}, ${l.touches}× berührt${l.chance5!=null?`, Chance darüber in 5 T.: ${Math.round(l.chance5*100)} %`:''})`).join('; ');
+    const S=lv.filter(l=>l.side==='S').map(l=>`${v(l.p)} (${pc(l.dist_pct)}, ${l.touches}× berührt${l.chance5!=null?`, Chance darunter in 5 T.: ${Math.round(l.chance5*100)} %`:''})`).join('; ');
+    const news=(s.news||[]).slice(0,6).map(n=>`  • ${n.title} (${relTime(n.time)}${n.topic?`, ${n.topic}`:''})`).join('\n');
+    const ev=f?.event?new Date(f.event.guess*86400000).toLocaleDateString(L,{day:'numeric',month:'long'}):null;
+    const CAT={us:'stock',eu:'stock',index:'index',commodity:'commodity',crypto:s.ticker.endsWith('=X')?'fx':'crypto'}[s.cat]||'stock';
+    const focus={
+      stock:`- Unternehmen: letzte Quartalszahlen (Umsatz, Gewinn, Marge, Ausblick, Reaktion des Kurses), nächster Zahlentermin, Ad-hoc-/Pflichtmitteilungen (SEC-Filings, Insider-Käufe/-Verkäufe), Aktienrückkäufe, Dividende, Management-Wechsel, Produkte, Großaufträge, Klagen, Regulierung.
+- Bewertung: KGV (aktuell und erwartet), KUV, PEG, Free-Cashflow-Rendite, Verschuldung – im Vergleich zur eigenen Historie und zu 2–3 direkten Konkurrenten.
+- Branche: Lage der wichtigsten Konkurrenten und Zulieferer/Kunden, Branchentrend.`,
+      index:`- Zusammensetzung: welche Schwergewichte den Index zuletzt bewegt haben, Sektorrotation, Marktbreite.
+- Bewertung des Gesamtmarkts (KGV, Gewinnerwartungen, Gewinnrevisionen), Anleger-Positionierung, Fondsflüsse.
+- Makrodaten und Notenbanktermine mit Datum.`,
+      commodity:`- Angebot und Nachfrage: Förderung/Produktion, Lagerbestände, OPEC+ bzw. Zentralbankkäufe, Wetter/Saison, Geopolitik.
+- US-Dollar, Realzinsen, Positionierung der Spekulanten (COT-Daten), ETF-Bestände.`,
+      crypto:`- Projekt/Netzwerk: offizielle Ankündigungen (Blog, GitHub, Entwickler-Calls), Upgrades und deren Zeitplan, Sicherheitsthemen (z. B. Quantenresistenz), Ausfälle, Hacks.
+- On-Chain und Markt: Marktkapitalisierung, Handelsvolumen, aktive Adressen, Gebühren, TVL, Staking, Token-Freischaltungen (Unlocks) mit Datum, ETF-Zuflüsse/-Abflüsse, Funding Rates und Open Interest, Börsen-Zu-/Abflüsse.
+- Regulierung (SEC, EU-MiCA, Steuer), Verhalten von Bitcoin und des Gesamtmarkts, Korrelation zu Aktien.`,
+      fx:`- Zinsdifferenz und erwartete Notenbankentscheidungen (EZB, Fed) mit Datum, Inflations- und Konjunkturdaten beider Währungsräume, Positionierung, politische Risiken.`}[CAT];
+    return `ROLLE
+Du bist ein sorgfältiger, unabhängiger Finanzanalyst mit Zugriff auf die Websuche. Du arbeitest gründlich, belegst alles mit Quellen und bist ehrlich über Unsicherheit. Deine Leser sind Privatanleger ohne Fachwissen – erkläre Fachbegriffe kurz.
+
+AUFGABE
+Erstelle eine aktuelle, vollständige Analyse für ${s.name} (Kürzel ${s.ticker}${s.exchange?`, ${s.exchange}`:''}, Anlageklasse: ${CAT_NAME[s.cat]||s.cat}). Heute ist ${now}. Berücksichtige nur Informationen, deren Datum du kennst, und gewichte Neues stärker als Altes.
+
+SCHRITT 1 – RECHERCHE
+Führe mehrere gezielte Websuchen durch (mindestens 8, auf Deutsch und Englisch), bevorzugt aus den letzten 14 Tagen, für Hintergründe bis 3 Monate zurück. Bevorzuge Primärquellen (Unternehmens-/Projektseiten, Behörden, Notenbanken) und seriöse Medien (z. B. Reuters, Bloomberg, Financial Times, Handelsblatt, CNBC${CAT==='crypto'?', CoinDesk, The Block':''}). Prüfe zu jeder Quelle das Datum.
+Allgemein:
+- Wichtigste Nachrichten der letzten 24 Stunden, 7 Tage und 30 Tage – was hat den Kurs bewegt?
+- Gesamtmarkt und Makro: Zinsen und Notenbanken, Inflation, Konjunktur, Risikostimmung (z. B. VIX), Geopolitik.
+- Termine der nächsten 4 Wochen, die den Kurs bewegen können – jeweils mit genauem Datum.
+- Analysten: aktuelle Ratings und Kursziele mit Datum und Institut, jüngste Hoch-/Herabstufungen, Konsens (Durchschnitt, Spanne).
+- Kursprognosen aus dem Internet: sammle sie, aber prüfe jeweils Quelle, Datum, Begründung und mögliche Interessenkonflikte. Kennzeichne Werbung, bezahlte Artikel, Influencer- und Clickbait-Prognosen ausdrücklich als unzuverlässig.
+- Stimmung: Medien- und Social-Media-Ton, Leerverkaufsquote, Fondsflüsse – nur aus seriösen Quellen.
+Speziell für diese Anlageklasse:
+${focus}
+
+SCHRITT 2 – DATEN VON MARKETRADAR (aus Tageskursen berechnet; als Ausgangspunkt nutzen und mit dem aktuellen Kurs aus der Websuche abgleichen)
+${line('Kurs',v(s.price))}${line('Veränderung heute',pc(s.change))}${line('1 Woche / 1 Monat / 3 Monate / seit Jahresbeginn / 1 Jahr',`${pc(a.w1)} / ${pc(a.m1)} / ${pc(a.m3)} / ${pc(a.ytd)} / ${pc(a.y1)}`)}${line('12-Monats-Hoch / -Tief',a.hi!=null?`${v(a.hi)} / ${v(a.lo)}`:'')}${line('RSI (14 Tage; über 70 = heiß gelaufen, unter 30 = stark gefallen)',a.rsi!=null?num(a.rsi,0):'')}${line('Abstand zum 50- / 200-Tage-Durchschnitt',a.dist200!=null?`${pc(a.dist50)} / ${pc(a.dist200)}`:'')}${line('Schwankung pro Jahr / durchschnittliche Tagesspanne (ATR)',a.volA!=null?`${num(a.volA,0)} % / ${a.atrPct!=null?num(a.atrPct,1)+' %':'—'}`:'')}${line('Größter Rückgang vom Hoch (Drawdown)',a.mdd!=null?pc(a.mdd):'')}${line('Beta zum S&P 500',a.beta!=null?num(a.beta,2):'')}${line('Widerstände (darüber)',R)}${line('Unterstützungen (darunter)',S)}${f?line('Prognose 5 Handelstage',`80-%-Bereich ${v(f.low)} – ${v(f.high)} (${pc(f.low_pct)} bis ${pc(f.high_pct)}), 50-%-Bereich ${v(f.low50)} – ${v(f.high50)}, Mitte ${v(f.mid)}. So ein Bereich traf im 10-Jahres-Test bei diesem Wert in ${f.range_coverage!=null?Math.round(f.range_coverage*100):80} % der Fälle.`):''}${m?line('Prognose 1 Monat',`80-%-Bereich ${v(m.low)} – ${v(m.high)}, 50-%-Bereich ${v(m.low50)} – ${v(m.high50)}, Mitte ${v(m.mid)}`):''}${f?line('Richtungsmodell',`${Math.round(f.p_up*100)} % Chance auf einen höheren Kurs in 5 Tagen. Wichtig: Im 10-Jahres-Test ist das nur ein schwaches Signal (Trefferquote ca. ${f.tend_hit_all!=null?Math.round(f.tend_hit_all*100):54} %). Stützsignale wie Widerstände, Trendlinien oder Fibonacci hatten im Test keine Vorhersagekraft.`):''}${ev?line('Erwartete Firmennachrichten (aus dem Vorjahr geschätzt, bitte genaues Datum recherchieren)',`um den ${ev}`):''}${f?.vix!=null?line('Marktangst (VIX)',num(f.vix,1)):''}${news?`- Letzte Schlagzeilen (Yahoo Finance):\n${news}\n`:''}
+SCHRITT 3 – ANALYSE UND ANTWORT (in dieser Reihenfolge, mit Überschriften)
+0. FAZIT in 3–4 Sätzen: Lage, wichtigster Treiber, Einschätzung kurz- und mittelfristig.
+1. WAS IST NEU: Die 5–10 wichtigsten Fakten der letzten Tage als Liste, jeweils mit Datum und Quelle/Link. Kennzeichne jeden Punkt als Fakt, Meinung oder Spekulation.
+2. KURSBILD: Was sagen die marketRadar-Daten (Trend, Abstand zu Hoch/Tief, Widerstände/Unterstützungen, Schwankung)? Kurz und verständlich.
+3. BEWERTUNG UND FUNDAMENTALDATEN: siehe Recherche-Schwerpunkte, mit Vergleichswerten.
+4. BULL-CASE: die 3–5 stärksten Argumente für steigende Kurse.
+5. BEAR-CASE: die 3–5 stärksten Argumente für fallende Kurse.
+6. TERMINE UND KATALYSATOREN der nächsten 4 Wochen als Tabelle: Datum | Ereignis | mögliche Wirkung.
+7. PROGNOSEN IM CHECK: Tabelle der gefundenen Kursprognosen (Quelle | Datum | Ziel | Zeitraum | Begründung | Glaubwürdigkeit hoch/mittel/niedrig). Vergleiche sie mit dem statistischen marketRadar-Bereich: Welche sind realistisch, welche liegen weit außerhalb und was müsste dafür passieren?
+8. SZENARIEN für 1 Monat: positiv / neutral / negativ – jeweils Kursspanne, Wahrscheinlichkeit (zusammen 100 %) und Auslöser. Begründe, wenn deine Spannen deutlich vom marketRadar-Bereich abweichen.
+9. EINSCHÄTZUNG im Stil eines Analysten-Ratings, getrennt für kurzfristig (1–4 Wochen) und mittelfristig (6–12 Monate): KAUFEN, HALTEN oder VERKAUFEN – jeweils mit Konfidenz (niedrig/mittel/hoch), Begründung in 2–3 Sätzen und klaren Bedingungen, die die Einschätzung ändern würden (z. B. Schlusskurs unter einer bestimmten Unterstützung, ein bestimmtes Ereignis). Wenn die Lage unklar ist, wähle HALTEN mit niedriger Konfidenz statt eine Richtung zu erzwingen.
+10. RISIKEN, die man kennen sollte (auch unwahrscheinliche mit großer Wirkung).
+11. QUELLENLISTE mit Titel, Medium, Datum und Link.
+
+REGELN
+- Erfinde keine Zahlen, Termine, Zitate oder Quellen. Wenn du etwas nicht findest oder Quellen sich widersprechen, schreib das ausdrücklich.
+- Nenne bei jeder Zahl aus dem Netz Quelle und Datum; markiere Schätzungen als Schätzung.
+- Die kurzfristige Kursrichtung ist kaum vorhersagbar – sei vorsichtig mit Gewissheiten und begründe jede Richtung.
+- Keine Hebelprodukte, keine Kursziele ohne Begründung, keine Panikmache, kein Hype.
+- Prüfe vor dem Absenden: Hat jede Zahl eine Quelle? Sind alle Daten aktuell? Passen Szenarien und Einschätzung zusammen?
+- Antworte auf Deutsch, klar gegliedert, mit kurzen Absätzen und Tabellen, wo sie helfen.
+- Schließe mit dem Hinweis, dass dies eine allgemeine Information ist, keine persönliche Anlageberatung, und dass die persönliche Situation (Anlagehorizont, Risikobereitschaft, Steuern) entscheidend ist.`}
+  const RATE={KAUFEN:'up',VERKAUFEN:'down',HALTEN:'hold'},WIRK={positiv:['▲','up'],negativ:['▼','down'],neutral:['●','']};
+  function aiAge(iso){const h=(Date.now()-new Date(iso))/36e5;return h<1?'vor weniger als 1 Std.':h<36?`vor ${Math.round(h)} Std.`:`vor ${Math.round(h/24)} Tagen`}
+  function aiSrc(x){return x.quelle?` <small class="muted">${x.link?`<a href="${safeUrl(x.link)}" target="_blank" rel="noopener noreferrer">${esc(x.quelle)}</a>`:esc(x.quelle)}${x.datum?` · ${esc(new Date(x.datum).toLocaleDateString(L,{day:'numeric',month:'numeric'}))}`:''}</small>`:''}
+  function aiTrackText(){const t=data?.aiTrack;if(!t||!t.all?.n)return'Bilanz der KI: Jede Einschätzung wird mit dem Kurs gespeichert und nach 5 Handelstagen geprüft – die Auswertung füllt sich in den nächsten Tagen.';
+    const r=(k,w)=>t[k]?.n?`nach ${w} ${t[k].up!=null?`stieg der Kurs in ${Math.round(t[k].up*100)} %`:''} von ${t[k].n} Fällen (Ø ${pct(t[k].avg,1)})`:'';
+    return`Bilanz der KI (Kurs 5 Handelstage später): ${[r('kaufen','KAUFEN'),r('halten','HALTEN'),r('verkaufen','VERKAUFEN')].filter(Boolean).join('; ')}. Zum Vergleich alle Fälle: gestiegen in ${Math.round(t.all.up*100)} %. Nur wenn KAUFEN deutlich öfter steigt als VERKAUFEN, hat die KI echten Nutzen.`}
+  function renderAi(a,s){const box=(k,t)=>{const r=a[k];return`<div class="airate ${RATE[r.urteil]||''}"><span>${t}</span><b>${r.urteil}</b><small>Konfidenz ${esc(r.konfidenz)}</small></div>`};
+    const li=(arr,f)=>arr?.length?`<ul>${arr.map(f).join('')}</ul>`:'<p class="muted">Nichts Belegtes gefunden.</p>';
+    $('aiBody').innerHTML=`<div class="airates">${box('kurzfristig','Kurzfristig · 1–4 Wochen')}${box('mittelfristig','Mittelfristig · 6–12 Monate')}</div>
+      <p class="aimeta">Erstellt ${aiAge(a.at)} · ${a.n_news} Schlagzeilen aus ${a.sources} Quellen (Google News, Yahoo) · ${esc(a.model.replace('openai/','').toUpperCase())} · Kurs damals ${val(a.price,s)}</p>
+      <p class="aifazit">${esc(a.fazit)}</p>${a.lage?`<p>${esc(a.lage)}</p>`:''}
+      <h4>Was ist neu?</h4>${li(a.neu,x=>`<li><b class="${(WIRK[x.wirkung]||WIRK.neutral)[1]}">${(WIRK[x.wirkung]||WIRK.neutral)[0]}</b> ${esc(x.text)}${x.art?` <span class="chip">${esc(x.art)}</span>`:''}${aiSrc(x)}</li>`)}
+      <div class="aicols"><div><h4 class="up">Dafür spricht</h4>${li(a.bull,x=>`<li>${esc(x)}</li>`)}</div><div><h4 class="down">Dagegen spricht</h4>${li(a.bear,x=>`<li>${esc(x)}</li>`)}</div></div>
+      <h4>Szenarien für 1 Monat</h4>${(a.szenarien||[]).map(x=>`<div class="aisc ${x.name==='positiv'?'up':x.name==='negativ'?'down':''}"><span><b>${esc(x.name)}</b> ${esc(x.spanne)}</span><i><b style="width:${Math.max(0,Math.min(100,x.wahrscheinlichkeit))}%"></b></i><em>${x.wahrscheinlichkeit} %</em><small>${esc(x.ausloeser)}</small></div>`).join('')}
+      <h4>Begründung</h4><p><b>Kurzfristig:</b> ${esc(a.kurzfristig.begruendung)} <span class="muted">Ändert sich, wenn: ${esc(a.kurzfristig.aendert_sich_wenn)}</span></p><p><b>Mittelfristig:</b> ${esc(a.mittelfristig.begruendung)} <span class="muted">Ändert sich, wenn: ${esc(a.mittelfristig.aendert_sich_wenn)}</span></p>
+      ${a.termine?.length?`<h4>Termine</h4>${li(a.termine,x=>`<li><b>${esc(x.datum)}</b> ${esc(x.ereignis)}${aiSrc(x)}</li>`)}`:''}
+      ${a.prognosen?.length?`<h4>Prognosen aus dem Netz im Check</h4>${li(a.prognosen,x=>`<li>${esc(x.aussage)} <span class="chip ${x.glaubwuerdigkeit==='hoch'?'pos':x.glaubwuerdigkeit==='niedrig'?'neg':''}">glaubwürdig: ${esc(x.glaubwuerdigkeit)}</span> <span class="muted">${esc(x.kommentar)}</span>${aiSrc(x)}</li>`)}`:''}
+      <h4>Risiken</h4>${li(a.risiken,x=>`<li>${esc(x)}</li>`)}
+      <p class="aitrack">${aiTrackText()}</p>
+      <small>Die KI liest Schlagzeilen und Kursdaten und läuft automatisch im Hintergrund (etwa einmal täglich pro Wert). Sie kann irren und Nachrichten falsch gewichten – keine Anlageberatung.</small>`}
+  async function openAi(){const s=current();if(!s)return;const t=aiPrompt(s);$('aiText').value=t;$('aiName').textContent=s.name;
+    $('aiBody').innerHTML=s.ai?'<p class="muted">Lade KI-Analyse…</p>':`<p class="aifazit">Die KI-Analyse für ${esc(s.name)} wird gerade im Hintergrund erstellt.</p><p class="muted">Die KI analysiert jeden Wert etwa einmal am Tag, immer ein paar Werte pro Update. Schau in einer Stunde wieder vorbei – oder nutze unten den Prompt für eine eigene Analyse mit Live-Websuche.</p>`;
+    document.querySelector('.aiown').open=!s.ai;
+    if(s.ai){try{const r=await fetch(`api/ai/${s.ticker.replace(/[^A-Za-z0-9]/g,'_')}.json?v=${encodeURIComponent(s.ai.at)}`);if(!r.ok)throw 0;renderAi(await r.json(),s)}catch{$('aiBody').innerHTML='<p class="muted">Die KI-Analyse konnte nicht geladen werden.</p>'}}
+    const q=encodeURIComponent(t);$('aiOpen').href=q.length<14000?'https://claude.ai/new?q='+q:'https://claude.ai/new';$('aiDlg').showModal()}
+  async function copyAi(){const t=$('aiText').value;try{await navigator.clipboard.writeText(t)}catch{ $('aiText').select();document.execCommand('copy')}showToast('Prompt kopiert – in Claude, ChatGPT oder Gemini einfügen.')}
+  $('aiBtn').onclick=openAi;$('aiCopy').onclick=copyAi;$('aiOpen').onclick=()=>{navigator.clipboard?.writeText($('aiText').value).then(()=>showToast('Prompt kopiert – falls er in Claude fehlt: Strg+V')).catch(()=>{})};
+  $('aiClose').onclick=()=>$('aiDlg').close();$('aiDlg').addEventListener('click',e=>{if(e.target===$('aiDlg'))$('aiDlg').close()});
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=18',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=20',{updateViaCache:'none'}).catch(()=>{});
   </script>
+
 </body>
 </html>
