@@ -1,0 +1,23 @@
+name: Models check (temporary)
+on: workflow_dispatch
+permissions:
+  contents: read
+  models: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe GitHub Models
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          getent hosts models.github.ai || true
+          echo "== env proxies"; env | grep -i proxy || echo none
+          echo "== POST with token"
+          curl -sS -m 60 -i -X POST https://models.github.ai/inference/chat/completions \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" \
+            -d '{"model":"openai/gpt-4.1-mini","messages":[{"role":"user","content":"Antworte nur mit dem Wort Hallo."}],"max_tokens":10}' | head -40
+          echo; echo "== POST without token"
+          curl -sS -m 30 -i -X POST https://models.github.ai/inference/chat/completions -H "Content-Type: application/json" -d '{}' | head -15
+          echo; echo "== GET catalog"
+          curl -sS -m 30 -i https://models.github.ai/catalog/models -H "Authorization: Bearer $TOKEN" | head -15
