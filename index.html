@@ -74,7 +74,8 @@
     .tile svg{width:100%;height:22px;margin-top:3px}
 
     /* Main grid */
-    .grid{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(310px,.9fr);gap:16px;align-items:start}
+    .grid{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(310px,.9fr);grid-template-rows:auto 1fr;grid-template-areas:'chart out' 'check out';gap:16px;align-items:start}
+    .chart-panel{grid-area:chart}.outcard{grid-area:out;min-width:0}.checkcard{grid-area:check;min-width:0}
     .chart-panel{padding:20px 22px 16px;min-width:0}
     .chart-head{display:flex;justify-content:space-between;gap:12px}
     .ident{display:flex;gap:12px;align-items:center;min-width:0}
@@ -126,7 +127,7 @@
     .chart-foot{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:11.5px;padding-top:12px;flex-wrap:wrap}
     .key{display:inline-block;width:12px;height:8px;border-radius:2px;background:var(--band-2);margin:0 5px 1px 0;vertical-align:middle}.key.l{background:var(--band)}.key.d{height:0;border-top:2px dashed var(--gold);background:none;width:14px;margin-left:8px}
 
-    .side{display:flex;flex-direction:column;gap:16px;min-width:0}
+    .side{display:contents}
     .card{padding:18px 20px}
     .bigrange{margin:12px 0;padding:14px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line)}
     .bigrange>span{color:var(--muted);font-size:12.5px}.bigrange b{display:block;font-size:21px;font-weight:800;letter-spacing:-.5px;margin:3px 0 2px}
@@ -229,7 +230,7 @@
     .mnav{display:none}.skeleton{color:var(--faint)}
 
     @media(max-width:1100px){.strip{grid-template-columns:repeat(7,minmax(135px,1fr));overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.strip::-webkit-scrollbar{display:none}.xgrid{grid-template-columns:1fr 1fr}.row3{grid-template-columns:1fr 1fr}.row3 .newscard{grid-column:1/-1}}
-    @media(max-width:900px){.grid{grid-template-columns:1fr}.qgrid{grid-template-columns:1fr 1fr}.nav{display:none}}
+    @media(max-width:900px){.grid{grid-template-columns:1fr;grid-template-rows:auto;grid-template-areas:'chart' 'out' 'check'}.qgrid{grid-template-columns:1fr 1fr}.nav{display:none}}
     @media(max-width:680px){
       .topbar{height:56px;padding:0 12px;gap:10px}.brand{font-size:16px}.brand .bt{display:none}.mode button{padding:6px 9px;font-size:12px}#notifyBtn{display:none}
       .wrap{padding:16px 12px 96px}h1{font-size:23px}
@@ -294,7 +295,7 @@
       </article>
 
       <div class="side">
-        <article class="panel card">
+        <article class="panel card outcard">
           <div class="ptitle">Ausblick: nächste Woche <button class="aibtn" id="aiBtn" type="button">🤖 KI-Analyse</button></div><div class="pmeta">Was ist in den nächsten 5 Handelstagen realistisch?</div>
           <div class="bigrange"><span>Der Kurs liegt wahrscheinlich zwischen</span><b class="num" id="rangeText">—</b>
             <div class="rbar"><i id="rangeNow" style="left:50%"></i></div>
@@ -313,7 +314,7 @@
           <div class="month"><span>In einem Monat (ca. 21 Handelstage) liegt der Kurs wahrscheinlich zwischen</span><b class="num" id="monthText">—</b><small id="monthSub"></small></div>
           <div class="foot" id="dirNote">Tendenz = Richtung mit der höheren Wahrscheinlichkeit, neu berechnet bei jedem Update.</div>
         </article>
-        <article class="panel card">
+        <article class="panel card checkcard">
           <div class="ptitle">Kurs-Check <span class="live-tag"><i></i>Live-Analyse</span></div><div class="pmeta" id="checkMeta">Was der bisherige Kursverlauf zeigt</div>
           <div class="verdict"><div class="gauge" id="gauge"></div><div><b id="verdict">—</b><small id="verdictText">—</small></div></div>
           <ul class="checks" id="checks"></ul>
@@ -895,7 +896,7 @@ REGELN
   $('aiBtn').onclick=openAi;$('aiCopy').onclick=copyAi;$('aiOpen').onclick=()=>{navigator.clipboard?.writeText($('aiText').value).then(()=>showToast('Prompt kopiert – falls er in Claude fehlt: Strg+V')).catch(()=>{})};
   $('aiClose').onclick=()=>$('aiDlg').close();$('aiDlg').addEventListener('click',e=>{if(e.target===$('aiDlg'))$('aiDlg').close()});
   setMode(mode);load();
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=21',{updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js?v=22',{updateViaCache:'none'}).catch(()=>{});
   </script>
 
 </body>
