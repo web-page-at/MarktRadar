@@ -32,6 +32,8 @@ MODELS = ["openai/gpt-4.1", "openai/gpt-4.1-mini"]  # second one when the daily 
 DAILY_CAP = 45              # analyses per day (GitHub Models free tier: ~50/day for large models)
 PER_RUN = 2                 # analyses per update run (keeps each run short)
 MAX_AGE_H = 20              # an analysis older than this is renewed
+FAIL_PAUSE_H = 3            # after a failed call, other assets come first for this long
+FAIL_PAUSE_ALL_MIN = 60     # a run with only failed calls pauses the AI for this long
 NEWS_DAYS = 14
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) marketRadar/2.1"
 RATINGS = ("KAUFEN", "HALTEN", "VERKAUFEN")
@@ -188,15 +190,26 @@ def call(messages: list[dict], token: str, model: str) -> dict:
         "Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json", "User-Agent": UA})
     try:
         with urllib.request.urlopen(req, timeout=180) as r:
-            d = json.loads(r.read())
+            raw = r.read()
     except urllib.error.HTTPError as e:
         msg = e.read()[:300].decode(errors="replace")
         if e.code in (429, 403):
             raise Limit(f"{model}: HTTP {e.code} {msg}")
         raise RuntimeError(f"{model}: HTTP {e.code} {msg}")
-    text = d["choices"][0]["message"]["content"]
-    text = text[text.find("{"): text.rfind("}") + 1]
-    return json.loads(text)
+    try:
+        d = json.loads(raw)
+        choice = d["choices"][0]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise RuntimeError(f"{model}: unexpected reply ({len(raw)} bytes): {raw[:300].decode(errors='replace')!r}")
+    text = (choice.get("message") or {}).get("content") or ""
+    fin = choice.get("finish_reason")
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b < a:
+        raise RuntimeError(f"{model}: no JSON in answer (finish={fin}, {len(text)} chars): {text[:200]!r}")
+    try:
+        return json.loads(text[a:b + 1])
+    except ValueError as e:
+        raise RuntimeError(f"{model}: broken JSON (finish={fin}, {len(text)} chars): {e}")
 
 
 def clean(raw: dict, news: list[dict]) -> dict:
@@ -260,35 +273,50 @@ def run(stocks: list[dict], store: dict, token: str | None, log=print) -> dict:
     if not token:
         log("AI analysis skipped: no token")
         return store
-    due = sorted(((_due(s, store["by"].get(s["ticker"]), now), s) for s in stocks if s.get("price")), key=lambda x: -x[0])
+    if store.get("pause_until") and now < datetime.fromisoformat(store["pause_until"]):
+        return store
+    def recently_failed(t):
+        f = (store.get("fail") or {}).get(t)
+        return bool(f) and (now - datetime.fromisoformat(f)).total_seconds() < FAIL_PAUSE_H * 3600
+    due = sorted(((_due(s, store["by"].get(s["ticker"]), now), s) for s in stocks
+                  if s.get("price") and not recently_failed(s["ticker"])), key=lambda x: -x[0])
     todo = [s for d, s in due if d > 0][: max(0, min(PER_RUN, DAILY_CAP - budget["n"]))]
     models = list(MODELS)
+    fails = store.setdefault("fail", {})
+    ok = 0
     for s in todo:
         news = gather(s)
         msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_prompt(s, news)}]
-        res = None
-        while models and res is None:
+        res, used = None, None
+        for m in list(models):
+            if budget["n"] >= DAILY_CAP:
+                break
+            budget["n"] += 1          # every call counts, also failed ones (GitHub counts them too)
             try:
-                res = call(msgs, token, models[0])
+                res, used = call(msgs, token, m), m
+                break
             except Limit as e:
                 log(f"AI limit: {e}")
-                models.pop(0)
+                models.remove(m)
             except (RuntimeError, ValueError, KeyError, urllib.error.URLError, TimeoutError, OSError) as e:
                 log(f"AI error for {s['ticker']}: {e}")
-                break
         if res is None:
-            if not models:
+            fails[s["ticker"]] = now.isoformat(timespec="seconds")   # try other assets first, this one again in a few hours
+            if not models or budget["n"] >= DAILY_CAP:
                 break
             continue
-        used = models[0]
+        fails.pop(s["ticker"], None)
+        ok += 1
         a = clean(res, news)
         a.update({"at": now.isoformat(timespec="seconds"), "model": used, "price": s["price"], "n_news": len(news),
                   "sources": len({n["source"] for n in news}), "ticker": s["ticker"], "name": s["name"]})
         store["by"][s["ticker"]] = a
         store["hist"].append({"t": s["ticker"], "at": a["at"], "price": s["price"],
                               "short": a["kurzfristig"]["urteil"], "mid": a["mittelfristig"]["urteil"], "conf": a["kurzfristig"]["konfidenz"]})
-        budget["n"] += 1
         log(f"AI analysis {s['ticker']}: {a['kurzfristig']['urteil']} / {a['mittelfristig']['urteil']} ({used}, {len(news)} headlines)")
+    if todo and not ok:   # only failures: the service has a problem, wait a while before trying again
+        store["pause_until"] = (now + timedelta(minutes=FAIL_PAUSE_ALL_MIN)).isoformat(timespec="seconds")
+        log(f"AI paused for {FAIL_PAUSE_ALL_MIN} min after failed calls")
     store["hist"] = store["hist"][-6000:]
     return store
 
